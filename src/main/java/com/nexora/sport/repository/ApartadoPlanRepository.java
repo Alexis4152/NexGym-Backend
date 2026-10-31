@@ -32,4 +32,11 @@ public interface ApartadoPlanRepository extends JpaRepository<ApartadoPlan, Long
     @Query("select a from ApartadoPlan a where (:email <> '' and lower(a.clienteEmail) = lower(:email)) " +
            "or (:telefono <> '' and a.clienteTelefono = :telefono) order by a.solicitadoEn desc")
     java.util.List<ApartadoPlan> buscarTitularArco(@Param("email") String email, @Param("telefono") String telefono);
+
+    /** Apartados de plan todavia sin dar de alta de la misma persona en un centro (telefono vacio = solo por correo). */
+    @Query("select a from ApartadoPlan a where a.centro.id = :centroId " +
+           "and a.estado = com.nexora.sport.model.EstadoApartadoPlan.PENDIENTE " +
+           "and ((:email <> '' and lower(a.clienteEmail) = lower(:email)) or (:telefono <> '' and a.clienteTelefono = :telefono))")
+    java.util.List<ApartadoPlan> pendientesPorContacto(@Param("centroId") Long centroId, @Param("email") String email,
+                                                       @Param("telefono") String telefono);
 }

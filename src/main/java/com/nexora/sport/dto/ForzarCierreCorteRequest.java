@@ -1,5 +1,7 @@
 package com.nexora.sport.dto;
 
+import jakarta.validation.constraints.*;
+
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
@@ -16,8 +18,8 @@ import java.math.BigDecimal;
  */
 public record ForzarCierreCorteRequest(
         @NotNull String metodoConteo,
-        @PositiveOrZero BigDecimal montoContado,
+        @PositiveOrZero @DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2) @Digits(integer = Limites.DINERO_12_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal montoContado,
         Long reportadoPorId,
-        String evidenciaUrl,
+        @Size(max = 300) String evidenciaUrl,
         @NotBlank @Size(max = 200) String motivo
 ) {}

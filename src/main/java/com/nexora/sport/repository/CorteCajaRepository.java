@@ -48,4 +48,25 @@ public interface CorteCajaRepository extends JpaRepository<CorteCaja, Long> {
     /** Cajeros distintos que han abierto un corte en este centro, para el filtro (no requiere seccion USUARIOS). */
     @Query("select distinct c.usuario from CorteCaja c where c.centro.id = :centroId order by c.usuario.nombre")
     List<Usuario> cajerosDelCentro(@Param("centroId") Long centroId);
+
+    // ---- fases 2 y 3: entregas, diferencias pendientes y fin de dia (mismo alcance por sucursal que buscar)
+    String ALCANCE = " left join c.cajaRegistradora cr left join cr.sucursal cs left join c.usuario u " +
+            "left join u.sucursal us where c.centro.id = :centroId " +
+            "and (:sucursalIds is null or coalesce(cs.id, us.id) in :sucursalIds) ";
+
+    /** "Ultimas entregas de caja": cortes que recibieron una caja con entrega previa. */
+    @Query("select c from CorteCaja c" + ALCANCE + "and c.montoInicialEsperado is not null order by c.abiertoEn desc")
+    Page<CorteCaja> entregas(@Param("centroId") Long centroId, @Param("sucursalIds") Collection<Long> sucursalIds,
+                             Pageable pageable);
+
+    @Query("select count(c) from CorteCaja c" + ALCANCE + "and c.estadoEntrega = com.nexora.sport.model.EstadoDiferencia.DIFERENCIA")
+    long contarEntregasSinResolver(@Param("centroId") Long centroId, @Param("sucursalIds") Collection<Long> sucursalIds);
+
+    @Query("select count(c) from CorteCaja c" + ALCANCE + "and c.estadoArqueo = com.nexora.sport.model.EstadoDiferencia.DIFERENCIA")
+    long contarArqueosSinResolver(@Param("centroId") Long centroId, @Param("sucursalIds") Collection<Long> sucursalIds);
+
+    /** Cortes cerrados de una caja desde su ultimo fin de dia (los que van en el reporte). */
+    @Query("select c from CorteCaja c where c.cajaRegistradora.id = :cajaId " +
+           "and c.estado = com.nexora.sport.model.EstadoCorteCaja.CERRADO and c.cerradoEn > :desde order by c.cerradoEn")
+    List<CorteCaja> cerradosDesde(@Param("cajaId") Long cajaId, @Param("desde") LocalDateTime desde);
 }

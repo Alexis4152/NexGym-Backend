@@ -38,12 +38,14 @@ public class CajaRegistradoraService {
     private final CalculadoraCorte calculadora;
     private final MovimientoEfectivoService movimientoService;
     private final TenantScope tenantScope;
+    private final BloqueoFilas bloqueoFilas;
 
     public CajaRegistradoraService(CajaRegistradoraRepository cajaRepository, CorteCajaRepository corteRepository,
                                    MovimientoEfectivoRepository movimientoRepository, SucursalRepository sucursalRepository,
                                    CentroRepository centroRepository, UsuarioRepository usuarioRepository,
                                    CalculadoraCorte calculadora, MovimientoEfectivoService movimientoService,
-                                   TenantScope tenantScope) {
+                                   TenantScope tenantScope, BloqueoFilas bloqueoFilas) {
+        this.bloqueoFilas = bloqueoFilas;
         this.cajaRepository = cajaRepository;
         this.corteRepository = corteRepository;
         this.movimientoRepository = movimientoRepository;
@@ -173,7 +175,7 @@ public class CajaRegistradoraService {
                     new CajaRegistradoraEstadoDto.CorteAbierto(corte.getId(), corte.getUsuario().getId(),
                             corte.getUsuario().getNombre(), corte.getAbiertoEn(),
                             admin ? calculadora.efectivoEsperado(corte) : null),
-                    null);
+                    null, false, c.getUltimoFinDiaEn());
         }
         CorteCaja ultimo = c.getUltimoCorte();
         CajaRegistradoraEstadoDto.Pendiente pendiente = new CajaRegistradoraEstadoDto.Pendiente(
@@ -189,6 +191,26 @@ public class CajaRegistradoraService {
                 c.getId() == null ? List.of()
                         : movimientoRepository.findByCajaRegistradoraIdAndCorteCajaIsNullAndRecibidoPorCorteIsNullOrderByCreatedAtAsc(c.getId())
                         .stream().map(movimientoService::toDto).toList());
-        return new CajaRegistradoraEstadoDto(c.getId(), c.getNombre(), sucursalId, sucursalNombre, c.isActivo(), null, pendiente);
+        return new CajaRegistradoraEstadoDto(c.getId(), c.getNombre(), sucursalId, sucursalNombre, c.isActivo(), null, pendiente,
+                c.getId() != null && CierreDiaCajaService.estaCerradaPorDia(c), c.getUltimoFinDiaEn());
+    }
+
+    /**
+     * Reabre una caja que ya hizo su corte de fin de dia, para que cualquiera pueda volver a abrir
+     * corte en ella hoy (solo administradores de esa sucursal). No reenvia ni borra el reporte ya
+     * enviado: los cortes que se hagan despues iran en su siguiente fin de dia.
+     */
+    @Transactional
+    public CajaRegistradoraEstadoDto reabrirDia(Long id, Usuario actor) {
+        buscar(id, actor);
+        CajaRegistradora caja = bloqueoFilas.bloquear(CajaRegistradora.class, id, "Caja no encontrada");
+        if (!movimientoService.esAdminDeCaja(caja, actor)) {
+            throw new IllegalStateException("Solo un administrador de esa sucursal puede reabrir la caja");
+        }
+        if (!CierreDiaCajaService.estaCerradaPorDia(caja)) {
+            throw new IllegalStateException("La caja " + caja.getNombre() + " no esta cerrada por fin de dia");
+        }
+        caja.setFinDia(false);
+        return toEstado(cajaRepository.save(caja), true);
     }
 }

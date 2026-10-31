@@ -69,14 +69,14 @@ public class MembresiaPlanService {
     public MembresiaPlanDto crear(Usuario actor, MembresiaPlanRequest request) {
         MembresiaPlan plan = new MembresiaPlan();
         plan.setCentro(centroRepository.getReferenceById(tenantScope.scopeId(actor)));
-        aplicar(plan, request);
+        aplicar(actor, plan, request);
         return toDto(membresiaPlanRepository.save(plan));
     }
 
     @Transactional
     public MembresiaPlanDto actualizar(Usuario actor, Long id, MembresiaPlanRequest request) {
         MembresiaPlan plan = buscarDelCentro(id, tenantScope.scopeId(actor));
-        aplicar(plan, request);
+        aplicar(actor, plan, request);
         return toDto(membresiaPlanRepository.save(plan));
     }
 
@@ -87,7 +87,7 @@ public class MembresiaPlanService {
         membresiaPlanRepository.save(plan);
     }
 
-    private void aplicar(MembresiaPlan plan, MembresiaPlanRequest request) {
+    private void aplicar(Usuario actor, MembresiaPlan plan, MembresiaPlanRequest request) {
         TipoPlanMembresia tipo = TipoPlanMembresia.valueOf(request.tipoPlan());
 
         Integer duracionCantidad = request.duracionCantidad();
@@ -135,6 +135,10 @@ public class MembresiaPlanService {
         plan.setPermiteAbonos(request.permiteAbonos());
         plan.setMontoMinimoAbono(request.permiteAbonos() ? request.montoMinimoAbono() : null);
         plan.setLimiteAlumnos(request.limiteAlumnos());
+        TopeDescuento.validarConfiguracion(actor, plan.getDescuentoMaximoMonto(), plan.getDescuentoMaximoPorcentaje(),
+                request.descuentoMaximoMonto(), request.descuentoMaximoPorcentaje());
+        plan.setDescuentoMaximoMonto(request.descuentoMaximoMonto());
+        plan.setDescuentoMaximoPorcentaje(request.descuentoMaximoPorcentaje());
 
         Set<Disciplina> disciplinas = new HashSet<>();
         if (!request.accesoCompleto() && request.disciplinaIds() != null) {
@@ -164,7 +168,8 @@ public class MembresiaPlanService {
                 p.getNumeroClasesIncluidas(), p.getPrecio(), p.isAccesoCompleto(), p.getMaxDisciplinasSeleccionables(),
                 p.isPermiteAbonos(), p.getMontoMinimoAbono(), p.getLimiteAlumnos(), inscritos, cupoDisponible, p.isActivo(),
                 p.getDisciplinas().stream().map(Disciplina::getId).collect(Collectors.toSet()),
-                p.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet())
+                p.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet()),
+                p.getDescuentoMaximoMonto(), p.getDescuentoMaximoPorcentaje()
         );
     }
 }

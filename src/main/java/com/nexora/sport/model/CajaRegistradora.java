@@ -61,6 +61,15 @@ public class CajaRegistradora {
     @JoinColumn(name = "ultimo_corte_id")
     private CorteCaja ultimoCorte;
 
+    /** true tras su "Corte de fin de dia": no se abre (salvo un administrador) hasta que el
+     * cierre programado la reabra o cambie el dia. Ver CierreDiaCajaService#estaCerradaPorDia. */
+    @Column(name = "fin_dia", nullable = false, columnDefinition = "boolean default false")
+    private boolean finDia = false;
+
+    /** Ultimo fin de dia (manual o programado): los cortes cerrados despues van en el siguiente reporte. */
+    @Column(name = "ultimo_fin_dia_en")
+    private LocalDateTime ultimoFinDiaEn;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 }

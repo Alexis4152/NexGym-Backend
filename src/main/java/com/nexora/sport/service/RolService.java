@@ -110,6 +110,14 @@ public class RolService {
                     throw new IllegalStateException("No puedes otorgar el permiso " + p + " porque tu no lo tienes");
                 }
             }
+            // Los de descuentos solo los da o quita el Dueño, aunque a otro se los haya otorgado.
+            if (actor.getRol().getNivel() != NivelJerarquia.SUPERVISOR) {
+                for (Permiso p : Permiso.values()) {
+                    if (p.otorgaSoloElDueno() && permisos.contains(p) != rol.getPermisos().contains(p)) {
+                        throw new IllegalStateException("Solo el dueño puede dar o quitar los permisos de descuentos");
+                    }
+                }
+            }
         }
         rol.setSecciones(secciones);
         rol.setPermisos(permisos);
@@ -158,6 +166,8 @@ public class RolService {
         if (nivel == NivelJerarquia.SUPERVISOR) {
             p.add(ROLES_VER);
             p.add(ROLES_ADMINISTRAR);
+            p.add(DESCUENTOS_CONFIGURAR); // el Dueño siempre decide los descuentos
+            p.add(DESCUENTOS_APLICAR);
         }
         return p;
     }

@@ -351,8 +351,8 @@ public class CajaService {
         m.setTipo(TipoMovimiento.INGRESO);
         m.setMonto(venta.getTotal());
         m.setMetodoPago(venta.getMetodoPago());
-        m.setDescripcion("Venta de tienda #" + venta.getId()
-                + (venta.getClienteNombre() != null && !venta.getClienteNombre().isBlank() ? " - " + venta.getClienteNombre() : ""));
+        m.setDescripcion(("Venta de tienda #" + venta.getId()
+                + (venta.getClienteNombre() != null && !venta.getClienteNombre().isBlank() ? " - " + venta.getClienteNombre() : "")));
         m.setRegistradoPor(registradoPor);
         // La sucursal de este ingreso es la MISMA que ya quedo grabada en la venta (ver
         // Venta#sucursal, snapshot tomado al crearla) -- no se vuelve a resolver aparte,

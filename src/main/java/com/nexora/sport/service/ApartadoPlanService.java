@@ -49,13 +49,15 @@ public class ApartadoPlanService {
     private final MembresiaService membresiaService;
     private final NotificacionService notificacionService;
     private final TenantScope tenantScope;
+    private final ReglaMembresiasDelAlumno reglaMembresias;
 
     public ApartadoPlanService(ApartadoPlanRepository apartadoPlanRepository, MembresiaPlanRepository membresiaPlanRepository,
                                 MembresiaRepository membresiaRepository, CentroRepository centroRepository,
                                 UsuarioRepository usuarioRepository, AlumnoRepository alumnoRepository,
                                 CajaService cajaService, MailService mailService, AlumnoService alumnoService,
                                 MembresiaService membresiaService, NotificacionService notificacionService,
-                                TenantScope tenantScope) {
+                                TenantScope tenantScope, ReglaMembresiasDelAlumno reglaMembresias) {
+        this.reglaMembresias = reglaMembresias;
         this.apartadoPlanRepository = apartadoPlanRepository;
         this.membresiaPlanRepository = membresiaPlanRepository;
         this.membresiaRepository = membresiaRepository;
@@ -87,8 +89,11 @@ public class ApartadoPlanService {
                 throw new IllegalStateException("Este plan ya no tiene cupo disponible");
             }
         }
+        boolean avisoCruce = reglaMembresias.validarApartadoPublico(centro, plan, request.clienteEmail(),
+                request.aceptaAvisoCruce());
 
         ApartadoPlan apartado = new ApartadoPlan();
+        if (avisoCruce) apartado.setAvisoCruceAceptadoEn(LocalDateTime.now());
         apartado.setCentro(centro);
         apartado.setPlan(plan);
         apartado.setPlanNombreSnapshot(plan.getNombre());
@@ -224,7 +229,7 @@ public class ApartadoPlanService {
         Membresia membresia = membresiaService.crearDesdeApartadoPlan(actor, alumno, apartado.getPlan(),
                 request.fechaInicio(), request.descuento(), request.disciplinaIds(),
                 apartado.getMontoAnticipo(), apartado.getMovimientoFinancieroId(),
-                request.montoPagoAdicional(), request.metodoPago(), request.sucursalPreferidaId());
+                request.montoPagoAdicional(), request.metodoPago(), request.sucursalPreferidaId(), request.aceptaAvisoCruce());
 
         apartado.setEstado(EstadoApartadoPlan.CONVERTIDO);
         apartado.setConvertidoPor(actor);
@@ -255,7 +260,8 @@ public class ApartadoPlanService {
                 a.getCanceladoPor() != null ? a.getCanceladoPor().getNombre() : null, a.getCanceladoEn(), a.getMotivoCancelacion(),
                 a.getAlumno() != null ? a.getAlumno().getId() : null,
                 a.getAlumno() != null ? a.getAlumno().getNombre() : null,
-                a.getMembresiaId()
+                a.getMembresiaId(),
+                a.getAvisoCruceAceptadoEn()
         );
     }
 }

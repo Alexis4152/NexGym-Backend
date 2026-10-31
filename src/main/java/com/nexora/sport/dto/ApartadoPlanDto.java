@@ -23,5 +23,7 @@ public record ApartadoPlanDto(
         /** Alumno/membresia a los que quedo ligado al convertirse (null si sigue PENDIENTE). */
         Long alumnoId,
         String alumnoNombre,
-        Long membresiaId
+        Long membresiaId,
+        /** El cliente acepto en linea el aviso de horarios por tener otra membresia (null = no aplico). */
+        LocalDateTime avisoCruceAceptadoEn
 ) {}

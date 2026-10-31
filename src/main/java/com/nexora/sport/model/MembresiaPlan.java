@@ -72,6 +72,14 @@ public class MembresiaPlan {
     @Column(name = "limite_alumnos")
     private Integer limiteAlumnos;
 
+    /** Topes de descuento que fija el Dueño (ver TopeDescuento): monto y % del precio. Opcionales
+     * e independientes; si los dos estan vacios, a este plan no se le puede descontar. */
+    @Column(name = "descuento_maximo_monto", precision = 10, scale = 2)
+    private BigDecimal descuentoMaximoMonto;
+
+    @Column(name = "descuento_maximo_porcentaje", precision = 5, scale = 2)
+    private BigDecimal descuentoMaximoPorcentaje;
+
     @Column(nullable = false)
     private boolean activo = true;
 

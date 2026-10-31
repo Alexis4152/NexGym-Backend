@@ -51,5 +51,16 @@ public record CorteCajaDto(
         String contadoPorNombre,
         String evidenciaConteoUrl,
         String estadoArqueo,
-        BigDecimal montoEntregado
+        BigDecimal montoEntregado,
+        // ---- resolucion de diferencias (fase 2)
+        String resolucionEntrega,
+        String entregaResueltaPorNombre,
+        LocalDateTime entregaResueltaEn,
+        String notaResolucionEntrega,
+        String resolucionArqueo,
+        String arqueoResueltoPorNombre,
+        LocalDateTime arqueoResueltoEn,
+        String notaResolucionArqueo,
+        /** Diferencia real del turno (ver CorteCaja#getDiferenciaEfectivaArqueo). */
+        BigDecimal diferenciaEfectivaArqueo
 ) {}

@@ -240,9 +240,52 @@ public class UsuarioService {
                 }
             }
         }
+        Set<Permiso> revocadosPermisos = parsePermisos(revocados);
+        if (!esDuenoOPlataforma(actor)) {
+            for (Permiso p : Permiso.values()) {
+                if (p.otorgaSoloElDueno() && (extraPermisos.contains(p) != usuario.getPermisosExtra().contains(p)
+                        || revocadosPermisos.contains(p) != usuario.getPermisosRevocados().contains(p))) {
+                    throw new IllegalStateException("Solo el dueño puede dar o quitar los permisos de descuentos");
+                }
+            }
+        }
         usuario.setPermisosExtra(extraPermisos);
-        usuario.setPermisosRevocados(parsePermisos(revocados));
+        usuario.setPermisosRevocados(revocadosPermisos);
         return toDto(usuarioRepository.save(usuario));
+    }
+
+    /**
+     * Permisos de descuentos de UNA persona, sin tocar su rol ni sus otras excepciones: el Dueño
+     * se los da a quien quiera (o se los quita aunque su rol los traiga).
+     */
+    @Transactional
+    public UsuarioDto actualizarPermisosDescuento(Usuario actor, Long id, boolean configurar, boolean aplicar) {
+        if (!esDuenoOPlataforma(actor)) {
+            throw new IllegalStateException("Solo el dueño puede dar o quitar los permisos de descuentos");
+        }
+        Long centroId = tenantScope.scopeId(actor);
+        Usuario usuario = buscarDelCentro(centroId, id);
+        assertPuedeGestionar(actor, usuario);
+        ajustarExcepcion(usuario, Permiso.DESCUENTOS_CONFIGURAR, configurar);
+        ajustarExcepcion(usuario, Permiso.DESCUENTOS_APLICAR, aplicar);
+        return toDto(usuarioRepository.save(usuario));
+    }
+
+    private static void ajustarExcepcion(Usuario usuario, Permiso p, boolean otorgado) {
+        Set<Permiso> extra = new java.util.HashSet<>(usuario.getPermisosExtra());
+        Set<Permiso> revocados = new java.util.HashSet<>(usuario.getPermisosRevocados());
+        boolean porRol = usuario.getRol().getPermisos().contains(p);
+        extra.remove(p);
+        revocados.remove(p);
+        if (otorgado && !porRol) extra.add(p);
+        if (!otorgado && porRol) revocados.add(p);
+        usuario.setPermisosExtra(extra);
+        usuario.setPermisosRevocados(revocados);
+    }
+
+    private boolean esDuenoOPlataforma(Usuario actor) {
+        NivelJerarquia nivel = actor.getRol().getNivel();
+        return nivel == NivelJerarquia.SUPERVISOR || nivel == NivelJerarquia.SUPER_ADMIN;
     }
 
     public Usuario buscar(Long id) {
@@ -368,6 +411,7 @@ public class UsuarioService {
                 u.getEmail(),
                 u.isActivo(),
                 u.isMustChangePassword(),
+                u.getTerminosAceptadosEn() == null || u.getAvisoPrivacidadAceptadoEn() == null,
                 !tenantScope.isAdminOSuperior(u) && instructorRepository.existsByUsuarioId(u.getId())
         );
     }

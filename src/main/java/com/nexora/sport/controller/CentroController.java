@@ -64,7 +64,7 @@ public class CentroController {
     @PreAuthorize("hasRole('SUPER_ADMIN') or @sectionAccess.check('CENTROS')")
     public ApiResponse<CentroDto> actualizar(@AuthenticationPrincipal Usuario actor, @PathVariable Long id, @Valid @RequestBody CentroRequest request) {
         assertPuedeAdministrar(actor, id);
-        return ApiResponse.ok("Centro actualizado", centroService.actualizar(id, request));
+        return ApiResponse.ok("Centro actualizado", centroService.actualizar(actor, id, request));
     }
 
     @PostMapping("/{id}/logo")

@@ -78,6 +78,13 @@
             <optional>true</optional>
         </dependency>
 
+        <!-- Generacion de Excel (reporte de fin de dia de las cajas), misma version que DemoPV -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>5.3.0</version>
+        </dependency>
+
         <!-- Generacion de PDF (tickets de venta, folleto de apartados) -->
         <dependency>
             <groupId>com.github.librepdf</groupId>

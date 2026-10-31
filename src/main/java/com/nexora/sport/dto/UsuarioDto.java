@@ -21,6 +21,8 @@ public record UsuarioDto(
         String email,
         boolean activo,
         boolean mustChangePassword,
+        /** Falta aceptar los Términos y condiciones y/o el Aviso de privacidad. */
+        boolean debeAceptarTerminos,
         /** Cuenta de instructor acotada (ver AlcanceInstructorService): el frontend la usa para
          * mostrar "Mis clases" y dejar alumnos en solo lectura. */
         boolean esInstructor

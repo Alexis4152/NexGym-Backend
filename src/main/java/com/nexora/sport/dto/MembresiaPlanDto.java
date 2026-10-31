@@ -21,5 +21,7 @@ public record MembresiaPlanDto(
         Integer cupoDisponible,
         boolean activo,
         Set<Long> disciplinaIds,
-        Set<String> disciplinaNombres
+        Set<String> disciplinaNombres,
+        BigDecimal descuentoMaximoMonto,
+        BigDecimal descuentoMaximoPorcentaje
 ) {}

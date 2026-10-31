@@ -38,6 +38,11 @@ public enum Permiso {
 
     MEMBRESIAS_PLANES_ADMINISTRAR,
 
+    /** CONFIGURAR = fijar los topes de descuento de planes y productos (y el descuento publico
+     * de apartado). APLICAR = poder descontar al cobrar, siempre dentro de esos topes. Solo el
+     * Dueño los da o los quita (ver {@link #otorgaSoloElDueno}). */
+    DESCUENTOS_CONFIGURAR, DESCUENTOS_APLICAR,
+
     REPORTES_OPERATIVOS, REPORTES_FINANCIEROS,
 
     USUARIOS_VER, USUARIOS_CREAR, USUARIOS_EDITAR,
@@ -46,5 +51,10 @@ public enum Permiso {
 
     CONFIGURACION_VER, CONFIGURACION_EDITAR,
 
-    NOTIFICACIONES_CONFIGURAR
+    NOTIFICACIONES_CONFIGURAR;
+
+    /** Permisos que solo un nivel Dueño (o la plataforma) puede dar o quitar, a un rol o a una persona. */
+    public boolean otorgaSoloElDueno() {
+        return this == DESCUENTOS_CONFIGURAR || this == DESCUENTOS_APLICAR;
+    }
 }

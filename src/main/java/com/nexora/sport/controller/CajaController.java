@@ -22,9 +22,11 @@ import java.util.List;
 public class CajaController {
 
     private final CajaService cajaService;
+    private final jakarta.validation.Validator validator;
 
-    public CajaController(CajaService cajaService) {
+    public CajaController(CajaService cajaService, jakarta.validation.Validator validator) {
         this.cajaService = cajaService;
+        this.validator = validator;
     }
 
     @GetMapping("/categorias")
@@ -74,6 +76,10 @@ public class CajaController {
             @RequestParam(required = false) Long proveedorId,
             @RequestParam(required = false) MultipartFile comprobante) {
         var request = new MovimientoFinancieroRequest(categoriaId, monto, metodoPago, descripcion, fecha, alumnoId, proveedorId);
+        // Sin @RequestBody no hay @Valid: mismas reglas (topes de la base) que el ingreso en JSON.
+        validator.validate(request).stream().findFirst().ifPresent(v -> {
+            throw new com.nexora.sport.exception.FieldConflictException(v.getPropertyPath().toString(), v.getMessage());
+        });
         return ApiResponse.ok("Egreso registrado", cajaService.registrarMovimiento(actor, TipoMovimiento.EGRESO, request, comprobante));
     }
 

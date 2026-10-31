@@ -200,8 +200,16 @@ public class ApartadoService {
         for (ApartadoItem item : apartado.getItems()) {
             ArticuloInventario articulo = articulos.get(item.getArticulo().getId());
             BigDecimal bruto = item.getPrecioUnitario().multiply(BigDecimal.valueOf(item.getCantidad()));
-            BigDecimal nuevoDescuento = descuentosPorArticulo.getOrDefault(articulo.getId(), item.getDescuento());
+            BigDecimal descuentoPrevio = item.getDescuento() != null ? item.getDescuento() : BigDecimal.ZERO;
+            BigDecimal nuevoDescuento = descuentosPorArticulo.get(articulo.getId()) != null
+                    ? descuentosPorArticulo.get(articulo.getId()) : descuentoPrevio;
             validarDescuentoApartado(apartado.getCentro(), nuevoDescuento, bruto);
+            // Si quien confirma cambia el descuento (el que traia ya es la oferta publica que fijo el
+            // dueño), es un descuento aplicado por el: permiso y topes del articulo.
+            if (nuevoDescuento.compareTo(descuentoPrevio) != 0) {
+                TopeDescuento.validarAplicacion(actor, articulo.getNombre(), nuevoDescuento, bruto, item.getCantidad(),
+                        articulo.getDescuentoMaximoMonto(), articulo.getDescuentoMaximoPorcentaje());
+            }
             item.setDescuento(nuevoDescuento);
             item.setSubtotal(bruto.subtract(nuevoDescuento));
             subtotal = subtotal.add(bruto);

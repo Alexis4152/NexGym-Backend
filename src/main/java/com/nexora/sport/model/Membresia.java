@@ -120,6 +120,16 @@ public class Membresia {
     @JoinColumn(name = "cancelada_por")
     private Usuario canceladaPor;
 
+    /** Constancia de que recepcion le advirtio al alumno (y este acepto) que valide que los
+     *  horarios de esta membresia no se crucen con los de su otra membresia vigente. Null = no
+     *  aplico (no tenia otra vigente al darla de alta). Ver ReglaMembresiasDelAlumno. */
+    @Column(name = "aviso_cruce_aceptado_en")
+    private LocalDateTime avisoCruceAceptadoEn;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "aviso_cruce_registrado_por")
+    private Usuario avisoCruceRegistradoPor;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 }

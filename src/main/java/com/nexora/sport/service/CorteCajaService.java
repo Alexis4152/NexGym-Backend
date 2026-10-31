@@ -54,13 +54,18 @@ public class CorteCajaService {
     private final MovimientoEfectivoService movimientoService;
     private final TenantScope tenantScope;
     private final BloqueoFilas bloqueoFilas;
+    private final FaltanteRepository faltanteRepository;
+    private final CierreDiaCajaService cierreDiaService;
 
     public CorteCajaService(CorteCajaRepository corteRepository, CajaRegistradoraRepository cajaRepository,
                             MovimientoEfectivoRepository movimientoRepository, CentroRepository centroRepository,
                             UsuarioRepository usuarioRepository, CalculadoraCorte calculadora,
                             MovimientoEfectivoService movimientoService, TenantScope tenantScope,
-                            BloqueoFilas bloqueoFilas) {
+                            BloqueoFilas bloqueoFilas, FaltanteRepository faltanteRepository,
+                            CierreDiaCajaService cierreDiaService) {
         this.bloqueoFilas = bloqueoFilas;
+        this.faltanteRepository = faltanteRepository;
+        this.cierreDiaService = cierreDiaService;
         this.corteRepository = corteRepository;
         this.cajaRepository = cajaRepository;
         this.movimientoRepository = movimientoRepository;
@@ -170,6 +175,13 @@ public class CorteCajaService {
             throw new IllegalStateException("La caja " + caja.getNombre() + " es de otra sucursal");
         }
         if (!caja.isActivo()) throw new IllegalStateException("La caja " + caja.getNombre() + " esta desactivada");
+        // Tras su corte de fin de dia, la caja solo la vuelve a abrir el mismo dia un administrador
+        // (el cajero espera al cierre programado o al dia siguiente).
+        if (CierreDiaCajaService.estaCerradaPorDia(caja) && !movimientoService.esAdminDeCaja(caja, actor)) {
+            throw new IllegalStateException("La caja " + caja.getNombre() + " ya hizo su corte de fin de dia. "
+                    + "Solo un administrador puede volver a abrirla hoy.");
+        }
+        caja.setFinDia(false); // si se reabrio por cambio de dia, se limpia
         corteRepository.findFirstByCajaRegistradoraIdAndEstado(caja.getId(), EstadoCorteCaja.ABIERTO).ifPresent(c -> {
             throw new IllegalStateException("La caja " + caja.getNombre() + " ya esta en uso por " + c.getUsuario().getNombre());
         });
@@ -374,7 +386,216 @@ public class CorteCajaService {
                     log.error("Fallo el cierre automatico del corte {} (centro {}): {}", corte.getId(), centro.getId(), e.getMessage(), e);
                 }
             }
+            // Reporta las cajas que no hicieron su corte de fin de dia y las reabre para manana.
+            try {
+                cierreDiaService.finDiaProgramado(centro);
+            } catch (RuntimeException e) {
+                log.error("Fallo el fin de dia programado del centro {}: {}", centro.getId(), e.getMessage(), e);
+            }
         }
+    }
+
+    // ------------------------------------------------------------- fin de dia (fase 3)
+    /**
+     * Corte de fin de dia: el mismo cierre con arqueo que un traspaso, pero ademas manda el
+     * reporte de los cortes del dia de esa caja (un correo, un Excel) a los destinatarios del
+     * centro y la bloquea hasta el dia siguiente. Lo contado se queda en la caja.
+     */
+    @Transactional
+    public CorteCajaDto finDeDia(Long id, Usuario actor, CerrarCorteRequest request) {
+        CorteCajaDto cerrado = cerrar(id, actor, request);
+        if (cerrado.cajaId() != null) cierreDiaService.terminarDia(cerrado.cajaId());
+        return cerrado;
+    }
+
+    // ------------------------------------------------------------- diferencias (fase 2)
+    @Transactional(readOnly = true)
+    public long contarArqueosSinResolver(Usuario actor) {
+        if (!tenantScope.isAdminOSuperior(actor)) return 0;
+        return corteRepository.contarArqueosSinResolver(tenantScope.scopeId(actor), tenantScope.sucursalesPermitidas(actor));
+    }
+
+    /**
+     * Resuelve la diferencia del arqueo de cierre. La diferencia nunca se borra: queda RESUELTA
+     * con su causa, quien y cuando. Se resuelve sobre la diferencia efectiva y solo despues de la
+     * de recepcion, porque el arqueo depende de ese conteo.
+     *  - FALTANTE: se genera un Faltante a cargo del responsable.
+     *  - SOBRANTE: solo queda registrado (el dinero ya esta en la caja).
+     *  - ERROR_CONTEO: si la caja sigue cerrada y este fue su ultimo corte, se corrige su entrega pendiente.
+     */
+    @Transactional
+    public CorteCajaDto resolverArqueo(Long id, Usuario actor, ResolverArqueoRequest req) {
+        buscarEnAlcance(actor, id);
+        CorteCaja corte = bloqueoFilas.bloquear(CorteCaja.class, id, "Corte de caja no encontrado");
+        if (!movimientoService.esAdminDelCorte(corte, actor)) {
+            throw new IllegalStateException("Solo un administrador puede resolver diferencias de arqueo");
+        }
+        if (corte.getEstadoArqueo() != EstadoDiferencia.DIFERENCIA) {
+            throw new IllegalStateException("Este corte no tiene una diferencia de arqueo pendiente");
+        }
+        if (corte.getEstadoEntrega() == EstadoDiferencia.DIFERENCIA) {
+            throw new IllegalStateException("Primero resuelve la diferencia al recibir la caja de este corte (pestaña Cajas): el arqueo depende de ese conteo");
+        }
+        ResolucionArqueo resolucion;
+        try {
+            resolucion = ResolucionArqueo.valueOf(req.resolucion());
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Resolucion no valida");
+        }
+        BigDecimal diferencia = corte.getDiferenciaEfectivaArqueo();
+        Usuario actorRef = usuarioRepository.getReferenceById(actor.getId());
+        switch (resolucion) {
+            case FALTANTE -> {
+                if (diferencia.signum() >= 0) throw new IllegalStateException("En este arqueo no falto dinero");
+                crearFaltante(corte, req.responsableId(), diferencia.abs(), OrigenFaltante.CIERRE, req.nota(), actor);
+            }
+            case SOBRANTE -> {
+                if (diferencia.signum() <= 0) throw new IllegalStateException("En este arqueo no sobro dinero");
+            }
+            case ERROR_CONTEO -> {
+                CajaRegistradora caja = corte.getCajaRegistradora();
+                if (caja != null && diferencia.signum() != 0) {
+                    CajaRegistradora c = bloqueoFilas.bloquear(CajaRegistradora.class, caja.getId(), "Caja no encontrada");
+                    boolean sigueCerrada = corteRepository.findFirstByCajaRegistradoraIdAndEstado(c.getId(), EstadoCorteCaja.ABIERTO).isEmpty();
+                    boolean esUltimo = c.getUltimoCorte() != null && c.getUltimoCorte().getId().equals(corte.getId());
+                    if (sigueCerrada && esUltimo && c.getMontoPendiente() != null) {
+                        c.setMontoPendiente(c.getMontoPendiente().subtract(diferencia).max(BigDecimal.ZERO));
+                        cajaRepository.save(c);
+                    }
+                }
+            }
+        }
+        corte.setEstadoArqueo(EstadoDiferencia.RESUELTA);
+        corte.setResolucionArqueo(resolucion);
+        corte.setArqueoResueltoPor(actorRef);
+        corte.setArqueoResueltoEn(LocalDateTime.now());
+        corte.setNotaResolucionArqueo(req.nota().trim());
+        return toDto(corteRepository.save(corte));
+    }
+
+    /** "Ultimas entregas de caja" (administradores, en su alcance de sucursales). */
+    @Transactional(readOnly = true)
+    public PageResponse<EntregaCajaDto> entregas(Usuario actor, Pageable pageable) {
+        requerirAdmin(actor);
+        return PageResponse.of(corteRepository.entregas(tenantScope.scopeId(actor), tenantScope.sucursalesPermitidas(actor), pageable),
+                this::toEntrega);
+    }
+
+    @Transactional(readOnly = true)
+    public long contarEntregasSinResolver(Usuario actor) {
+        if (!tenantScope.isAdminOSuperior(actor)) return 0;
+        return corteRepository.contarEntregasSinResolver(tenantScope.scopeId(actor), tenantScope.sucursalesPermitidas(actor));
+    }
+
+    /**
+     * Resuelve una diferencia de entrega. Nunca se borra: queda RESUELTA con su causa.
+     *  - RETIRO_NO_REGISTRADO: se registra el retiro con su fecha real, "registrado despues", entre
+     *    los movimientos con la caja cerrada que vio esa entrega.
+     *  - ERROR_CONTEO: el dinero si estaba; si el corte sigue abierto, su fondo pasa a ser lo que debia recibir.
+     *  - FALTANTE: si falto dinero, se genera un Faltante a cargo del responsable; un sobrante solo queda registrado.
+     */
+    @Transactional
+    public EntregaCajaDto resolverEntrega(Long corteId, Usuario actor, ResolverEntregaRequest req) {
+        buscarEnAlcance(actor, corteId);
+        CorteCaja corte = bloqueoFilas.bloquear(CorteCaja.class, corteId, "Entrega no encontrada");
+        if (!movimientoService.esAdminDelCorte(corte, actor)) {
+            throw new IllegalStateException("Solo un administrador puede resolver diferencias de entrega");
+        }
+        if (corte.getEstadoEntrega() != EstadoDiferencia.DIFERENCIA) {
+            throw new IllegalStateException("Esta entrega no tiene una diferencia pendiente");
+        }
+        ResolucionEntrega resolucion;
+        try {
+            resolucion = ResolucionEntrega.valueOf(req.resolucion());
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Resolucion no valida");
+        }
+        BigDecimal diferencia = corte.getDiferenciaEntrega() != null ? corte.getDiferenciaEntrega() : BigDecimal.ZERO;
+        Usuario actorRef = usuarioRepository.getReferenceById(actor.getId());
+        switch (resolucion) {
+            case RETIRO_NO_REGISTRADO -> {
+                if (diferencia.signum() >= 0) throw new IllegalStateException("En esta entrega no falto dinero");
+                if (req.monto() == null || req.monto().signum() <= 0) throw new IllegalStateException("Captura el monto retirado");
+                if (req.destino() == null || req.destino().isBlank()) throw new IllegalStateException("Indica el destino del dinero");
+                MovimientoEfectivo m = new MovimientoEfectivo();
+                m.setCentro(corte.getCentro());
+                m.setCajaRegistradora(corte.getCajaRegistradora());
+                m.setRecibidoPorCorte(corte);
+                m.setTipo(TipoMovimientoEfectivo.RETIRO);
+                m.setMonto(req.monto());
+                m.setConcepto("Retiro registrado después");
+                m.setPersona(req.personaId() != null
+                        ? movimientoService.buscarPersona(req.personaId(), corte.getCentro().getId(), actor) : actorRef);
+                try {
+                    m.setDestino(DestinoRetiro.valueOf(req.destino()));
+                } catch (Exception e) {
+                    throw new IllegalArgumentException("Destino no valido");
+                }
+                m.setRegistradoPor(actorRef);
+                m.setOcurridoEn(req.ocurridoEn() != null ? req.ocurridoEn() : LocalDateTime.now());
+                m.setRegistradoDespues(true);
+                movimientoRepository.save(m);
+            }
+            case ERROR_CONTEO -> {
+                if (corte.getEstado() == EstadoCorteCaja.ABIERTO && corte.getMontoInicialEsperado() != null) {
+                    corte.setMontoInicial(corte.getMontoInicialEsperado());
+                }
+            }
+            case FALTANTE -> {
+                if (diferencia.signum() < 0) {
+                    crearFaltante(corte, req.responsableId(), diferencia.abs(), OrigenFaltante.ENTREGA, req.nota(), actor);
+                }
+            }
+        }
+        corte.setEstadoEntrega(EstadoDiferencia.RESUELTA);
+        corte.setResolucionEntrega(resolucion);
+        corte.setEntregaResueltaPor(actorRef);
+        corte.setEntregaResueltaEn(LocalDateTime.now());
+        corte.setNotaResolucionEntrega(req.nota().trim());
+        return toEntrega(corteRepository.save(corte));
+    }
+
+    private void crearFaltante(CorteCaja corte, Long responsableId, BigDecimal monto, OrigenFaltante origen, String nota,
+                               Usuario actor) {
+        if (responsableId == null) throw new IllegalStateException("Indica quién es responsable del faltante");
+        Faltante f = new Faltante();
+        f.setCentro(corte.getCentro());
+        f.setPersona(movimientoService.buscarPersona(responsableId, corte.getCentro().getId(), actor));
+        f.setMonto(monto);
+        f.setCorteOrigen(corte);
+        f.setOrigen(origen);
+        f.setMotivo(nota.trim());
+        f.setCreadoPor(usuarioRepository.getReferenceById(actor.getId()));
+        faltanteRepository.save(f);
+    }
+
+    private void requerirAdmin(Usuario actor) {
+        if (!tenantScope.isAdminOSuperior(actor)) throw new IllegalStateException("Solo un administrador puede ver esto");
+    }
+
+    private EntregaCajaDto toEntrega(CorteCaja c) {
+        CorteCaja anterior = c.getCorteAnterior();
+        java.util.Optional<Faltante> faltante = faltanteRepository.findFirstByCorteOrigenIdAndOrigen(c.getId(), OrigenFaltante.ENTREGA);
+        // Lo que conto quien recibio: no se toma de montoInicial porque un "error de conteo"
+        // resuelto lo corrige despues, y aqui debe verse el conteo original.
+        BigDecimal recibido = c.getMontoInicialEsperado() != null && c.getDiferenciaEntrega() != null
+                ? c.getMontoInicialEsperado().add(c.getDiferenciaEntrega()) : c.getMontoInicial();
+        return new EntregaCajaDto(
+                c.getId(), c.getCajaRegistradora() != null ? c.getCajaRegistradora().getNombre() : null,
+                anterior != null ? anterior.getId() : null,
+                anterior != null ? anterior.getUsuario().getId() : null,
+                anterior != null ? anterior.getUsuario().getNombre() : null,
+                anterior != null ? anterior.getCerradoEn() : null,
+                c.getUsuario().getNombre(), c.getAbiertoEn(), c.getMontoInicialEsperado(), recibido, c.getDiferenciaEntrega(),
+                c.getEstadoEntrega() != null ? c.getEstadoEntrega().name() : null,
+                c.getMetodoConteoRecibido() != null ? c.getMetodoConteoRecibido().name() : null,
+                c.getNotaRecepcion(),
+                c.getResolucionEntrega() != null ? c.getResolucionEntrega().name() : null,
+                c.getEntregaResueltaPor() != null ? c.getEntregaResueltaPor().getNombre() : null,
+                c.getEntregaResueltaEn(), c.getNotaResolucionEntrega(),
+                movimientoRepository.findByRecibidoPorCorteIdOrderByCreatedAtAsc(c.getId()).stream().map(movimientoService::toDto).toList(),
+                faltante.map(Faltante::getId).orElse(null),
+                faltante.map(f -> f.getPersona().getNombre()).orElse(null));
     }
 
     /**
@@ -476,7 +697,14 @@ public class CorteCajaService {
                 c.getContadoPor() != null ? c.getContadoPor().getNombre() : null,
                 c.getEvidenciaConteoUrl(),
                 c.getEstadoArqueo() != null ? c.getEstadoArqueo().name() : null,
-                c.getMontoEntregado()
+                c.getMontoEntregado(),
+                c.getResolucionEntrega() != null ? c.getResolucionEntrega().name() : null,
+                c.getEntregaResueltaPor() != null ? c.getEntregaResueltaPor().getNombre() : null,
+                c.getEntregaResueltaEn(), c.getNotaResolucionEntrega(),
+                c.getResolucionArqueo() != null ? c.getResolucionArqueo().name() : null,
+                c.getArqueoResueltoPor() != null ? c.getArqueoResueltoPor().getNombre() : null,
+                c.getArqueoResueltoEn(), c.getNotaResolucionArqueo(),
+                c.getDiferenciaEfectivaArqueo()
         );
     }
 }

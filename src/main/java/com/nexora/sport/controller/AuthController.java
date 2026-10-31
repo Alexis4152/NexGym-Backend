@@ -87,6 +87,13 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok("Contrasena actualizada", null));
     }
 
+    @PostMapping("/aceptar-terminos")
+    public ResponseEntity<ApiResponse<Void>> aceptarTerminos(@AuthenticationPrincipal Usuario actor,
+                                                              @Valid @RequestBody AceptarTerminosRequest request) {
+        authService.aceptarTerminos(actor);
+        return ResponseEntity.ok(ApiResponse.ok("Aceptacion registrada", null));
+    }
+
     private ResponseCookie buildCookie(String token) {
         return ResponseCookie.from(cookieName, token)
                 .httpOnly(true)

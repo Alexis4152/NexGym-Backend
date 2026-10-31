@@ -1,5 +1,7 @@
 package com.nexora.sport.dto;
 
+import jakarta.validation.constraints.*;
+
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -21,14 +23,16 @@ public record ConvertirApartadoPlanRequest(
         @Valid NuevoAlumno nuevoAlumno,
         Set<Long> disciplinaIds,
         LocalDate fechaInicio,
-        BigDecimal descuento,
-        BigDecimal montoPagoAdicional,
+        @PositiveOrZero @DecimalMax(value = Limites.DINERO_10_2, message = Limites.MSG_DINERO_10_2) @Digits(integer = Limites.DINERO_10_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal descuento,
+        @PositiveOrZero @DecimalMax(value = Limites.DINERO_10_2, message = Limites.MSG_DINERO_10_2) @Digits(integer = Limites.DINERO_10_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal montoPagoAdicional,
         String metodoPago,
-        Long sucursalPreferidaId
+        Long sucursalPreferidaId,
+        /** Recepcion le advirtio al alumno lo de los horarios; obligatorio si ya tiene otra membresia vigente. */
+        Boolean aceptaAvisoCruce
 ) {
     public record NuevoAlumno(
             @NotBlank @Size(max = 150) String nombre,
-            String telefono,
+            @Size(max = 30) String telefono,
             @Email @Size(max = 150) String email,
             LocalDate fechaNacimiento,
             Long sucursalId

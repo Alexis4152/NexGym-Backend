@@ -60,4 +60,12 @@ public class UsuarioController {
         Set<String> revocados = body.getOrDefault("revocados", Set.of());
         return ApiResponse.ok("Permisos actualizados", usuarioService.actualizarPermisos(actor, id, extra, revocados));
     }
+
+    /** Permisos de descuentos de esta persona (solo el Dueño). Body: {"configurar": bool, "aplicar": bool}. */
+    @PutMapping("/{id}/permisos-descuento")
+    public ApiResponse<UsuarioDto> actualizarPermisosDescuento(@AuthenticationPrincipal Usuario actor, @PathVariable Long id,
+                                                                @RequestBody Map<String, Boolean> body) {
+        return ApiResponse.ok("Permisos de descuentos actualizados", usuarioService.actualizarPermisosDescuento(actor, id,
+                Boolean.TRUE.equals(body.get("configurar")), Boolean.TRUE.equals(body.get("aplicar"))));
+    }
 }

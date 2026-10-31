@@ -1,5 +1,7 @@
 package com.nexora.sport.dto;
 
+import jakarta.validation.constraints.*;
+
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -9,25 +11,25 @@ import java.time.LocalTime;
 
 public record CentroRequest(
         @NotBlank @Size(max = 150) String nombre,
-        String slugPublico,
+        @Size(max = 80) String slugPublico,
         Boolean catalogoPublicoActivo,
-        String colorPrimario,
-        String telefono,
-        String emailContacto,
+        @Size(max = 9) String colorPrimario,
+        @Size(max = 30) String telefono,
+        @Email @Size(max = 150) String emailContacto,
         /** Obligatorio al guardar la configuracion del centro (CentroService#actualizar); al
          * crear el centro (SUPER_ADMIN, solo con nombre) aun no se pide. */
         @Valid DomicilioDto domicilio,
         Boolean apartadosActivo,
         Integer horasApartadoDefault,
-        BigDecimal montoMaximoDescuentoApartado,
-        BigDecimal porcentajeMaximoDescuentoApartado,
+        @PositiveOrZero @DecimalMax(value = Limites.DINERO_10_2, message = Limites.MSG_DINERO_10_2) @Digits(integer = Limites.DINERO_10_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal montoMaximoDescuentoApartado,
+        @DecimalMin(value = "0", message = Limites.MSG_PORCENTAJE) @DecimalMax(value = Limites.PORCENTAJE_MAX, message = Limites.MSG_PORCENTAJE) BigDecimal porcentajeMaximoDescuentoApartado,
         Boolean permitirAccesoConAdeudo,
         Integer diasInactividadRiesgo,
         Boolean notificacionesMembresiaActivo,
         Boolean notificacionesClaseActivo,
         Boolean notificacionesEmailActivo,
         Boolean notificacionesInternoActivo,
-        String notificacionesDiasAntesVencimiento,
+        @Size(max = 60) String notificacionesDiasAntesVencimiento,
         Integer notificacionesHorasAntesClase,
         LocalTime horaCierreAutomaticoCorte,
         Boolean conteoCiego

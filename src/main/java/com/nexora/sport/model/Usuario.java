@@ -84,6 +84,24 @@ public class Usuario implements UserDetails {
     @Column(name = "must_change_password", nullable = false)
     private boolean mustChangePassword = false;
 
+    // null = todavia no los acepta: el frontend lo manda a la pantalla de aceptacion en su
+    // primer login, igual que mustChangePassword (ver AuthService#aceptarTerminos). A los
+    // usuarios que ya existian se les puso fecha una sola vez (MigracionesUnaVez).
+    @Column(name = "terminos_aceptados_en")
+    private LocalDateTime terminosAceptadosEn;
+
+    @Column(name = "aviso_privacidad_aceptado_en")
+    private LocalDateTime avisoPrivacidadAceptadoEn;
+
+    // Fuerza bruta contra UNA cuenta (aunque venga de varias IPs): ver AuthService#login.
+    // Nullable para que ddl-auto pueda agregar la columna a filas existentes; null = 0.
+    @Column(name = "intentos_fallidos")
+    private Integer intentosFallidos = 0;
+
+    /** Con fecha futura, la cuenta está bloqueada por intentos fallidos (ver isAccountNonLocked). */
+    @Column(name = "bloqueado_hasta")
+    private LocalDateTime bloqueadoHasta;
+
     @Column(nullable = false)
     private boolean activo = true;
 
@@ -121,7 +139,9 @@ public class Usuario implements UserDetails {
     @Override
     @Transient
     public boolean isAccountNonLocked() {
-        return activo && deletedAt == null;
+        // Spring Security lo revisa ANTES de comparar la contraseña: una cuenta bloqueada no
+        // revela si la contraseña enviada era correcta. Inactivo/borrado va por isEnabled.
+        return bloqueadoHasta == null || bloqueadoHasta.isBefore(LocalDateTime.now());
     }
 
     @Override

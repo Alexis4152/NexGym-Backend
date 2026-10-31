@@ -24,12 +24,23 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Map<String, String>>> handleValidation(MethodArgumentNotValidException ex) {
         Map<String, String> errors = new HashMap<>();
         ex.getBindingResult().getFieldErrors().forEach(fe -> errors.put(fe.getField(), fe.getDefaultMessage()));
-        return ResponseEntity.badRequest().body(ApiResponse.fieldErrors(errors));
+        var primero = ex.getBindingResult().getFieldErrors().stream().findFirst();
+        String mensaje = primero.map(fe -> etiqueta(fe.getField()) + ": " + fe.getDefaultMessage()
+                        + (errors.size() > 1 ? " (y " + (errors.size() - 1) + " dato(s) mas por corregir)" : ""))
+                .orElse("Revisa los datos capturados");
+        return ResponseEntity.badRequest().body(ApiResponse.fieldErrors(mensaje, errors));
     }
 
     @ExceptionHandler(FieldConflictException.class)
     public ResponseEntity<ApiResponse<Map<String, String>>> handleFieldConflict(FieldConflictException ex) {
-        return ResponseEntity.badRequest().body(ApiResponse.fieldErrors(Map.of(ex.getField(), ex.getMessage())));
+        return ResponseEntity.badRequest().body(ApiResponse.fieldErrors(ex.getMessage(), Map.of(ex.getField(), ex.getMessage())));
+    }
+
+    /** "items[0].costoUnitario" -> "Costo unitario" (para el mensaje general). */
+    private static String etiqueta(String campo) {
+        String ultimo = campo.substring(campo.lastIndexOf('.') + 1).replaceAll("\\[\\d+]", "");
+        String palabras = ultimo.replaceAll("([a-z])([A-Z])", "$1 $2").toLowerCase();
+        return palabras.isEmpty() ? "Dato" : Character.toUpperCase(palabras.charAt(0)) + palabras.substring(1);
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)
@@ -61,6 +72,41 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ApiResponse<Void>> handleMaxUpload(MaxUploadSizeExceededException ex) {
         return ResponseEntity.badRequest().body(ApiResponse.error("El archivo excede el tamano maximo permitido"));
+    }
+
+    /** JSON mal formado o un numero que no cabe en su tipo (p. ej. stock = 99999999999): antes
+     * caia en el 500 generico. */
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNotReadable(org.springframework.http.converter.HttpMessageNotReadableException ex) {
+        String campo = null;
+        if (ex.getCause() instanceof com.fasterxml.jackson.databind.JsonMappingException jme && !jme.getPath().isEmpty()) {
+            campo = jme.getPath().get(jme.getPath().size() - 1).getFieldName();
+        }
+        return ResponseEntity.badRequest().body(ApiResponse.error(campo != null
+                ? "El valor de \"" + campo + "\" no es valido o es demasiado grande"
+                : "Algun dato no tiene un formato valido"));
+    }
+
+    @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class})
+    public ResponseEntity<ApiResponse<Void>> handleParametro(Exception ex) {
+        return ResponseEntity.badRequest().body(ApiResponse.error("Algun dato no tiene un formato valido o falta"));
+    }
+
+    /** Ultima red: si algo se escapo de la validacion de los DTOs (texto mas largo que la columna,
+     * numero fuera de rango, obligatorio vacio), se responde 400 legible en vez de un 500. */
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleDataIntegrity(org.springframework.dao.DataIntegrityViolationException ex) {
+        String detalle = ex.getMostSpecificCause().getMessage();
+        log.warn("Dato rechazado por la base: {}", detalle);
+        String mensaje = "No se pudo guardar: algun dato no es valido";
+        if (detalle != null) {
+            if (detalle.contains("value too long")) mensaje = "No se pudo guardar: algun texto es mas largo de lo permitido";
+            else if (detalle.contains("numeric field overflow") || detalle.contains("out of range")) mensaje = "No se pudo guardar: alguna cantidad es demasiado grande";
+            else if (detalle.contains("null value")) mensaje = "No se pudo guardar: falta un dato obligatorio";
+            else if (detalle.contains("duplicate key")) mensaje = "No se pudo guardar: ya existe un registro con esos datos";
+        }
+        return ResponseEntity.badRequest().body(ApiResponse.error(mensaje));
     }
 
     @ExceptionHandler(RuntimeException.class)

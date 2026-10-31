@@ -18,4 +18,10 @@ public record ApiResponse<T>(boolean success, String message, T data) {
     public static ApiResponse<Map<String, String>> fieldErrors(Map<String, String> errors) {
         return new ApiResponse<>(false, "Error de validacion", errors);
     }
+
+    /** Igual que fieldErrors, pero con un mensaje legible: las pantallas que solo muestran
+     * "message" dicen que corregir en vez de un "Error de validacion" generico. */
+    public static ApiResponse<Map<String, String>> fieldErrors(String message, Map<String, String> errors) {
+        return new ApiResponse<>(false, message, errors);
+    }
 }

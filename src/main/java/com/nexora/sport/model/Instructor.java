@@ -33,13 +33,10 @@ public class Instructor {
     @Column(length = 30)
     private String telefono;
 
+    /** Unico correo del instructor: es el de ACCESO (su usuario de login). La columna vieja
+     * email_personal se dejo de usar y se conserva en la base solo para no perder datos. */
     @Column(length = 150)
     private String email;
-
-    /** Correo personal de contacto (opcional). El de arriba (`email`) es el de ACCESO: su
-     * usuario de login, que puede ser institucional o este mismo personal. */
-    @Column(name = "email_personal", length = 150)
-    private String emailPersonal;
 
     @Column(length = 200)
     private String especialidad;

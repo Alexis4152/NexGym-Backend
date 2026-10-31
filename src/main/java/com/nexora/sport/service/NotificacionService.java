@@ -88,11 +88,13 @@ public class NotificacionService {
             n.setInstructor(instructor);
             n.setSeccionObjetivo(seccionObjetivo);
             n.setSucursal(sucursal);
-            n.setTitulo(titulo);
-            n.setMensaje(mensaje);
+            // Titulo y mensaje se arman con nombres de alumnos, planes, etc.: se recortan al tamano
+            // de la columna para que un nombre largo nunca impida crear el aviso.
+            n.setTitulo(recortar(titulo, 150));
+            n.setMensaje(recortar(mensaje, 1000));
             n.setEntidadTipo(entidadTipo);
             n.setEntidadId(entidadId);
-            n.setDedupeKey(dedupeKey);
+            n.setDedupeKey(recortar(dedupeKey, 200));
             n.setInternoVisible(centro.isNotificacionesInternoActivo());
             n = notificacionRepository.save(n);
 
@@ -681,5 +683,9 @@ public class NotificacionService {
                 n.getTitulo(), n.getMensaje(), n.getEntidadTipo(), n.getEntidadId(),
                 n.isLeida(), n.getLeidaEn(), n.getCreatedAt()
         );
+    }
+
+    private static String recortar(String s, int max) {
+        return s != null && s.length() > max ? s.substring(0, max) : s;
     }
 }

@@ -117,6 +117,21 @@ public class CorteCaja {
     @Column(name = "diferencia_entrega", precision = 12, scale = 2)
     private BigDecimal diferenciaEntrega;
 
+    /** Como se resolvio la diferencia de entrega (estadoEntrega=RESUELTA). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "resolucion_entrega", length = 25)
+    private ResolucionEntrega resolucionEntrega;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "entrega_resuelta_por")
+    private Usuario entregaResueltaPor;
+
+    @Column(name = "entrega_resuelta_en")
+    private LocalDateTime entregaResueltaEn;
+
+    @Column(name = "nota_resolucion_entrega", length = 200)
+    private String notaResolucionEntrega;
+
     // ---------------------------------------------------------------- totales del turno
     /** Pagos de membresia cobrados en el turno, por metodo (el efectivo cuenta en el arqueo). */
     @Column(name = "membresias_efectivo", precision = 12, scale = 2)
@@ -173,4 +188,35 @@ public class CorteCaja {
     /** Lo que se deja en la caja para el siguiente turno (lo contado, o el esperado si nadie conto). */
     @Column(name = "monto_entregado", precision = 12, scale = 2)
     private BigDecimal montoEntregado;
+
+    /** Como se resolvio la diferencia del arqueo (estadoArqueo=RESUELTA). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "resolucion_arqueo", length = 15)
+    private ResolucionArqueo resolucionArqueo;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "arqueo_resuelto_por")
+    private Usuario arqueoResueltoPor;
+
+    @Column(name = "arqueo_resuelto_en")
+    private LocalDateTime arqueoResueltoEn;
+
+    @Column(name = "nota_resolucion_arqueo", length = 200)
+    private String notaResolucionArqueo;
+
+    /**
+     * Diferencia del arqueo tomando en cuenta la recepcion (igual que DemoPV#getEffectiveCashDifference).
+     * El esperado al cerrar parte del fondo contado al recibir; si esa diferencia se resolvio como
+     * error de conteo con el corte ya cerrado (su fondo no se pudo corregir), el esperado quedo
+     * desfasado justo por esa diferencia y aqui se descuenta. Ej.: debia recibir $100 y conto
+     * $1,000 (+$900, error de conteo); al cerrar esperaba $1,000 y conto $800 (-$200): la
+     * diferencia real del turno es +$700.
+     */
+    public BigDecimal getDiferenciaEfectivaArqueo() {
+        if (diferenciaEfectivo == null) return null;
+        boolean errorAlRecibir = resolucionEntrega == ResolucionEntrega.ERROR_CONTEO
+                && diferenciaEntrega != null && montoInicialEsperado != null && montoInicial != null
+                && montoInicial.compareTo(montoInicialEsperado) != 0;
+        return errorAlRecibir ? diferenciaEfectivo.add(diferenciaEntrega) : diferenciaEfectivo;
+    }
 }

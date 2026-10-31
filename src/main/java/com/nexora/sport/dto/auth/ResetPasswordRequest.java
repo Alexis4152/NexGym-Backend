@@ -1,9 +1,11 @@
 package com.nexora.sport.dto.auth;
 
+import jakarta.validation.constraints.*;
+
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 public record ResetPasswordRequest(
-        @NotBlank String token,
-        @NotBlank @Size(min = 8, max = 100) String newPassword
+        @NotBlank @Size(max = 255) String token,
+        @NotBlank @Size(min = 8, max = 100, message = "La contraseña debe tener entre 8 y 100 caracteres") String newPassword
 ) {}

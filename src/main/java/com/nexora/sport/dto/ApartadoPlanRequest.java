@@ -9,5 +9,7 @@ public record ApartadoPlanRequest(
         @NotBlank @Size(max = 150) String clienteNombre,
         @NotBlank @Pattern(regexp = "\\d{10}", message = "El telefono debe tener 10 digitos") String clienteTelefono,
         @NotBlank @Email @Size(max = 150) String clienteEmail,
-        @Size(max = 500) String notas
+        @Size(max = 500) String notas,
+        /** Acepta el aviso de validar horarios en recepcion; obligatorio si ya tiene otra membresia vigente o apartada. */
+        Boolean aceptaAvisoCruce
 ) {}

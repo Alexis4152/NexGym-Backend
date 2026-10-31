@@ -28,7 +28,7 @@ public final class ArcoDtos {
             @Size(max = 2000, message = "El detalle no puede tener más de 2000 caracteres") String detalle,
             Boolean representante,
             @Size(max = 150, message = "El nombre no puede tener más de 150 caracteres") String representadoNombre,
-            String password,
+            @Size(max = 100, message = "La contraseña no puede tener más de 100 caracteres") String password,
             @AssertTrue(message = "Debes aceptar el aviso de privacidad") boolean aceptaAvisoPrivacidad
     ) {}
 

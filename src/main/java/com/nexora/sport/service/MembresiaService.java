@@ -13,6 +13,7 @@ import com.nexora.sport.repository.MembresiaPlanRepository;
 import com.nexora.sport.repository.MembresiaRepository;
 import com.nexora.sport.repository.PagoMembresiaRepository;
 import com.nexora.sport.repository.SucursalRepository;
+import com.nexora.sport.repository.UsuarioRepository;
 import com.nexora.sport.dto.InicioMembresiaDto;
 import com.nexora.sport.security.TenantScope;
 import org.springframework.data.domain.Pageable;
@@ -48,6 +49,8 @@ public class MembresiaService {
     private final InicioMembresiaService inicioMembresiaService;
     private final SucursalRepository sucursalRepository;
     private final EscPosTicketService escPosTicketService;
+    private final ReglaMembresiasDelAlumno reglaMembresias;
+    private final UsuarioRepository usuarioRepository;
 
     public MembresiaService(MembresiaRepository membresiaRepository, MembresiaPlanRepository planRepository,
                              AlumnoRepository alumnoRepository, CentroRepository centroRepository,
@@ -55,8 +58,11 @@ public class MembresiaService {
                              CorteCajaRepository corteCajaRepository,
                              TenantScope tenantScope, NotificacionService notificacionService,
                              InicioMembresiaService inicioMembresiaService, SucursalRepository sucursalRepository,
-                             EscPosTicketService escPosTicketService) {
+                             EscPosTicketService escPosTicketService, ReglaMembresiasDelAlumno reglaMembresias,
+                             UsuarioRepository usuarioRepository) {
         this.escPosTicketService = escPosTicketService;
+        this.reglaMembresias = reglaMembresias;
+        this.usuarioRepository = usuarioRepository;
         this.inicioMembresiaService = inicioMembresiaService;
         this.sucursalRepository = sucursalRepository;
         this.membresiaRepository = membresiaRepository;
@@ -103,11 +109,13 @@ public class MembresiaService {
         MembresiaPlan plan = buscarPlanDelCentro(request.planId(), centroId);
         assertCupoDisponible(plan);
         Alumno alumno = buscarAlumnoDelCentro(request.alumnoId(), centroId);
+        boolean avisoCruce = reglaMembresias.validarAlta(alumno, plan, request.aceptaAvisoCruce());
 
         LocalDate inicio = request.fechaInicio() != null ? request.fechaInicio() : LocalDate.now();
-        BigDecimal descuento = validarDescuento(request.descuento(), plan.getPrecio());
+        BigDecimal descuento = validarDescuento(actor, request.descuento(), plan);
 
         Membresia m = construirMembresia(centroId, alumno, plan, inicio, descuento, request.disciplinaIds(), null);
+        registrarAvisoCruce(m, avisoCruce, actor);
         aplicarReglaDeInicioSiAplica(m, centroId, request.fechaInicio(), request.sucursalPreferidaId());
         m = membresiaRepository.save(m);
 
@@ -141,6 +149,13 @@ public class MembresiaService {
         m.setFechaFin(calcularFin(m.getPlan(), inicio.fechaInicio()));
         m.setFechaInicioAnticipable(inicio.fechaInicioAnticipable());
         m.setEstado(EstadoMembresia.PENDIENTE);
+    }
+
+    /** Constancia de que recepcion le explico al alumno lo de los horarios (ver ReglaMembresiasDelAlumno). */
+    private void registrarAvisoCruce(Membresia m, boolean aplico, Usuario actor) {
+        if (!aplico) return;
+        m.setAvisoCruceAceptadoEn(LocalDateTime.now());
+        m.setAvisoCruceRegistradoPor(usuarioRepository.getReferenceById(actor.getId()));
     }
 
     /** Sucursal elegida en el formulario, o la sucursal del alumno; null = cualquiera del centro. */
@@ -240,7 +255,7 @@ public class MembresiaService {
                                             BigDecimal descuentoSolicitado, Set<Long> disciplinaIds,
                                             BigDecimal anticipo, Long movimientoAnticipoId,
                                             BigDecimal montoPagoAdicional, String metodoPago,
-                                            Long sucursalPreferidaId) {
+                                            Long sucursalPreferidaId, Boolean aceptaAvisoCruce) {
         boolean cobraEnMostrador = montoPagoAdicional != null && montoPagoAdicional.compareTo(BigDecimal.ZERO) > 0;
         if (cobraEnMostrador) assertCorteAbierto(actor);
         Long centroId = tenantScope.scopeId(actor);
@@ -248,10 +263,12 @@ public class MembresiaService {
             throw new IllegalStateException("El plan \"" + plan.getNombre() + "\" ya no esta activo; no se puede dar de alta");
         }
         assertCupoDisponible(plan);
+        boolean avisoCruce = reglaMembresias.validarAlta(alumno, plan, aceptaAvisoCruce);
 
         LocalDate inicio = fechaInicio != null ? fechaInicio : LocalDate.now();
-        BigDecimal descuento = validarDescuento(descuentoSolicitado, plan.getPrecio());
+        BigDecimal descuento = validarDescuento(actor, descuentoSolicitado, plan);
         Membresia m = construirMembresia(centroId, alumno, plan, inicio, descuento, disciplinaIds, null);
+        registrarAvisoCruce(m, avisoCruce, actor);
         aplicarReglaDeInicioSiAplica(m, centroId, fechaInicio, sucursalPreferidaId);
         m = membresiaRepository.save(m);
 
@@ -289,7 +306,7 @@ public class MembresiaService {
             // Renovacion tardia o sin fecha de fin (por clases puro): arranca hoy; politica configurable a futuro (seccion 10).
             inicio = (anterior.getFechaFin() != null && !anterior.getFechaFin().isBefore(hoy)) ? anterior.getFechaFin().plusDays(1) : hoy;
         }
-        BigDecimal descuento = validarDescuento(request.descuento(), plan.getPrecio());
+        BigDecimal descuento = validarDescuento(actor, request.descuento(), plan);
 
         Membresia m = construirMembresia(centroId, anterior.getAlumno(), plan, inicio, descuento, request.disciplinaIds(), anterior);
         m = membresiaRepository.save(m);
@@ -414,11 +431,11 @@ public class MembresiaService {
         return alumno;
     }
 
-    private BigDecimal validarDescuento(BigDecimal descuento, BigDecimal precio) {
+    /** Permiso DESCUENTOS_APLICAR y topes del plan (ver TopeDescuento). */
+    private BigDecimal validarDescuento(Usuario actor, BigDecimal descuento, MembresiaPlan plan) {
         BigDecimal d = descuento != null ? descuento : BigDecimal.ZERO;
-        if (d.signum() < 0 || d.compareTo(precio) > 0) {
-            throw new IllegalArgumentException("El descuento no es valido");
-        }
+        TopeDescuento.validarAplicacion(actor, plan.getNombre(), d, plan.getPrecio(), 1,
+                plan.getDescuentoMaximoMonto(), plan.getDescuentoMaximoPorcentaje());
         return d;
     }
 

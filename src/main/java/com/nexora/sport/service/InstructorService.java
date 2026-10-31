@@ -152,7 +152,6 @@ public class InstructorService {
         instructor.setNombre(request.nombre().trim());
         instructor.setTelefono(request.telefono());
         instructor.setEmail(normalizarEmail(request.email()));
-        instructor.setEmailPersonal(normalizarEmail(request.emailPersonal()));
         instructor.setEspecialidad(request.especialidad());
         Set<Disciplina> disciplinas = new HashSet<>();
         if (request.disciplinaIds() != null) {
@@ -215,7 +214,7 @@ public class InstructorService {
                 i.getId(),
                 i.getUsuario() != null ? i.getUsuario().getId() : null,
                 i.getUsuario() != null ? i.getUsuario().getNombre() : null,
-                i.getNombre(), i.getTelefono(), i.getEmail(), i.getEmailPersonal(), i.getEspecialidad(), i.getFotoUrl(),
+                i.getNombre(), i.getTelefono(), i.getEmail(), i.getEspecialidad(), i.getFotoUrl(),
                 i.isActivo(),
                 i.getDisciplinas().stream().map(Disciplina::getId).collect(Collectors.toSet()),
                 i.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet()),

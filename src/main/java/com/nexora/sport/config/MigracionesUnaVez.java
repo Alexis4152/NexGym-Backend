@@ -43,6 +43,34 @@ public class MigracionesUnaVez implements CommandLineRunner {
         aplicar("2026-10-entrenador-sin-registrar-asistencias",
                 "delete from role_permisos where permiso = 'ASISTENCIAS_REGISTRAR' " +
                 "and role_id in (select id from roles where es_sistema = true and nombre = 'Entrenador')");
+
+        // Quien ya usaba el sistema antes de la pantalla de Terminos/Aviso de privacidad no debe
+        // toparsela de la nada: se dan por aceptados. Solo se le pide a quien se dé de alta después.
+        aplicar("2026-10-terminos-usuarios-existentes",
+                "update usuarios set " +
+                "terminos_aceptados_en = coalesce(terminos_aceptados_en, created_at, now()), " +
+                "aviso_privacidad_aceptado_en = coalesce(aviso_privacidad_aceptado_en, created_at, now())");
+
+        // Hibernate creo un CHECK con la lista de permisos de ese momento y ddl-auto=update nunca lo
+        // actualiza: cada permiso nuevo (p. ej. los de descuentos) se rechazaria al guardarlo.
+        // El enum ya lo valida la aplicacion.
+        aplicar("2026-10-permisos-sin-check",
+                "alter table role_permisos drop constraint if exists role_permisos_permiso_check; " +
+                "alter table usuario_permisos_extra drop constraint if exists usuario_permisos_extra_permiso_check; " +
+                "alter table usuario_permisos_revocados drop constraint if exists usuario_permisos_revocados_permiso_check");
+
+        // Los permisos de descuentos los tiene siempre el Dueño (y la plataforma); a nadie mas por defecto.
+        aplicar("2026-10-descuentos-al-dueno",
+                "insert into role_permisos (role_id, permiso) " +
+                "select r.id, p.permiso from roles r cross join (values ('DESCUENTOS_CONFIGURAR'), ('DESCUENTOS_APLICAR')) p(permiso) " +
+                "where r.nivel in ('SUPERVISOR', 'SUPER_ADMIN') " +
+                "and not exists (select 1 from role_permisos rp where rp.role_id = r.id and rp.permiso = p.permiso)");
+
+        // Articulos que ya ofrecian descuento publico de apartado: ese % pasa a ser su tope, para que
+        // la oferta siga valida (ahora debe caber en el tope del articulo).
+        aplicar("2026-10-tope-desde-descuento-apartado",
+                "update articulos_inventario set descuento_maximo_porcentaje = descuento_apartado_porcentaje " +
+                "where descuento_apartado_porcentaje > 0 and descuento_maximo_porcentaje is null and descuento_maximo_monto is null");
     }
 
     private void aplicar(String clave, String sql) {

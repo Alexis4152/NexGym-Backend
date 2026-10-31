@@ -160,6 +160,9 @@ public class VentaService {
         request.items().forEach(ir -> pedidoPorArticulo.merge(ir.articuloId(), ir.cantidad(), Integer::sum));
 
         BigDecimal subtotal = BigDecimal.ZERO;
+        // Lo que aun se podria descontar dentro de los topes de cada articulo: el descuento global
+        // (si llega) no puede pasar de ahi, para no saltarse los topes por esa otra via.
+        BigDecimal margenDescuento = BigDecimal.ZERO;
         for (VentaRequest.ItemRequest ir : request.items()) {
             ArticuloInventario articulo = bloqueados.get(ir.articuloId());
             if (articulo.getStock() < pedidoPorArticulo.get(ir.articuloId())) {
@@ -183,9 +186,10 @@ public class VentaService {
             BigDecimal precio = articulo.getPrecioVenta() != null ? articulo.getPrecioVenta() : BigDecimal.ZERO;
             BigDecimal descuentoLinea = ir.descuento() != null ? ir.descuento() : BigDecimal.ZERO;
             BigDecimal bruto = precio.multiply(BigDecimal.valueOf(ir.cantidad()));
-            if (descuentoLinea.compareTo(BigDecimal.ZERO) < 0 || descuentoLinea.compareTo(bruto) > 0) {
-                throw new IllegalArgumentException("El descuento de " + articulo.getNombre() + " no es valido");
-            }
+            TopeDescuento.validarAplicacion(actor, articulo.getNombre(), descuentoLinea, bruto, ir.cantidad(),
+                    articulo.getDescuentoMaximoMonto(), articulo.getDescuentoMaximoPorcentaje());
+            margenDescuento = margenDescuento.add(TopeDescuento.maximoPermitido(bruto, ir.cantidad(),
+                    articulo.getDescuentoMaximoMonto(), articulo.getDescuentoMaximoPorcentaje()).subtract(descuentoLinea));
             BigDecimal subtotalLinea = bruto.subtract(descuentoLinea);
 
             VentaItem item = new VentaItem();
@@ -201,6 +205,15 @@ public class VentaService {
         }
 
         BigDecimal descuentoGlobal = request.descuento() != null ? request.descuento() : BigDecimal.ZERO;
+        if (descuentoGlobal.signum() < 0) throw new IllegalArgumentException("El descuento no es valido");
+        if (descuentoGlobal.signum() > 0) {
+            if (!com.nexora.sport.security.PermisoEvaluator.tiene(actor, com.nexora.sport.model.Permiso.DESCUENTOS_APLICAR)) {
+                throw new IllegalStateException("No tienes permiso para aplicar descuentos; pidele al dueño que te lo otorgue");
+            }
+            if (descuentoGlobal.compareTo(margenDescuento) > 0) {
+                throw new IllegalStateException("El descuento de la venta pasa de los topes de descuento de sus articulos (maximo $" + margenDescuento + ")");
+            }
+        }
         BigDecimal impuesto = request.impuesto() != null ? request.impuesto() : BigDecimal.ZERO;
         BigDecimal total = subtotal.subtract(descuentoGlobal).add(impuesto);
         if (total.compareTo(BigDecimal.ZERO) < 0) {

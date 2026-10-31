@@ -132,7 +132,8 @@ public class InventarioService {
                 rep.getNombre(), rep.getTipo().name(), null, stockTotal, stockMinimoTotal,
                 rep.getCosto(), rep.getPrecioVenta(), vendible, imagenUrl, reservable,
                 rep.getDescuentoApartadoPorcentaje(), activo,
-                disciplinaIds, disciplinaNombres
+                disciplinaIds, disciplinaNombres,
+                rep.getDescuentoMaximoMonto(), rep.getDescuentoMaximoPorcentaje()
         );
     }
 
@@ -203,7 +204,7 @@ public class InventarioService {
         ArticuloInventario a = new ArticuloInventario();
         a.setCentro(centroRepository.getReferenceById(centroId));
         a.setSucursal(sucursal);
-        aplicar(a, request);
+        aplicar(actor, a, request);
         a = articuloRepository.save(a);
         notificacionService.notificarAdminProductoNuevo(a);
         return toDto(a);
@@ -214,7 +215,7 @@ public class InventarioService {
         ArticuloInventario a = buscarEnAlcance(actor, id);
         a = bloqueoFilas.bloquear(ArticuloInventario.class, a.getId(), "Articulo no encontrado");
         validarCodigoBarrasUnico(a.getCentro().getId(), request.codigoBarras(), id);
-        aplicar(a, request);
+        aplicar(actor, a, request);
         return toDto(articuloRepository.save(a));
     }
 
@@ -279,7 +280,7 @@ public class InventarioService {
         }
     }
 
-    private void aplicar(ArticuloInventario a, ArticuloInventarioRequest request) {
+    private void aplicar(Usuario actor, ArticuloInventario a, ArticuloInventarioRequest request) {
         Set<CategoriaInventario> categorias = new HashSet<>();
         if (request.categoriaIds() != null) {
             request.categoriaIds().forEach(id -> categorias.add(categoriaRepository.getReferenceById(id)));
@@ -294,7 +295,12 @@ public class InventarioService {
         a.setPrecioVenta(request.precioVenta());
         a.setVendible(request.vendible());
         a.setReservable(request.reservable());
-        validarDescuentoApartado(a.getCentro(), request.descuentoApartadoPorcentaje());
+        TopeDescuento.validarConfiguracion(actor, a.getDescuentoMaximoMonto(), a.getDescuentoMaximoPorcentaje(),
+                request.descuentoMaximoMonto(), request.descuentoMaximoPorcentaje());
+        a.setDescuentoMaximoMonto(request.descuentoMaximoMonto());
+        a.setDescuentoMaximoPorcentaje(request.descuentoMaximoPorcentaje());
+        TopeDescuento.exigirConfigurarSiCambia(actor, a.getDescuentoApartadoPorcentaje(), request.descuentoApartadoPorcentaje());
+        validarDescuentoApartado(a, request.descuentoApartadoPorcentaje());
         a.setDescuentoApartadoPorcentaje(request.descuentoApartadoPorcentaje());
         Set<Disciplina> disciplinas = new HashSet<>();
         if (request.disciplinaIds() != null) {
@@ -303,14 +309,30 @@ public class InventarioService {
         a.setDisciplinas(disciplinas);
     }
 
-    private void validarDescuentoApartado(Centro centro, BigDecimal porcentaje) {
-        if (porcentaje == null) return;
+    /** El descuento publico de apartado tambien es un descuento del articulo: ademas del tope del
+     * centro para apartados, respeta los topes del propio articulo (ya actualizados en este guardado). */
+    private void validarDescuentoApartado(ArticuloInventario a, BigDecimal porcentaje) {
+        if (porcentaje == null || porcentaje.signum() == 0) return;
         if (porcentaje.compareTo(BigDecimal.ZERO) < 0 || porcentaje.compareTo(BigDecimal.valueOf(100)) > 0) {
             throw new IllegalArgumentException("El descuento de apartado debe estar entre 0 y 100");
         }
-        BigDecimal maximo = centro.getPorcentajeMaximoDescuentoApartado();
+        BigDecimal maximo = a.getCentro().getPorcentajeMaximoDescuentoApartado();
         if (maximo != null && porcentaje.compareTo(maximo) > 0) {
             throw new IllegalArgumentException("El descuento de apartado no puede superar " + maximo + "%");
+        }
+        if (a.getDescuentoMaximoMonto() == null && a.getDescuentoMaximoPorcentaje() == null) {
+            throw new IllegalArgumentException("Para ofrecer descuento de apartado, primero fija el descuento maximo del articulo");
+        }
+        if (a.getDescuentoMaximoPorcentaje() != null && porcentaje.compareTo(a.getDescuentoMaximoPorcentaje()) > 0) {
+            throw new IllegalArgumentException("El descuento de apartado no puede superar el descuento maximo del articulo ("
+                    + a.getDescuentoMaximoPorcentaje().stripTrailingZeros().toPlainString() + "%)");
+        }
+        BigDecimal precio = a.getPrecioVenta() != null ? a.getPrecioVenta() : BigDecimal.ZERO;
+        if (a.getDescuentoMaximoMonto() != null
+                && precio.multiply(porcentaje).divide(BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP)
+                        .compareTo(a.getDescuentoMaximoMonto()) > 0) {
+            throw new IllegalArgumentException("Con ese porcentaje el descuento de apartado pasaria de $"
+                    + a.getDescuentoMaximoMonto() + ", el maximo por pieza del articulo");
         }
     }
 
@@ -328,7 +350,8 @@ public class InventarioService {
                 a.getCosto(), a.getPrecioVenta(), a.isVendible(), imagenUrl, a.isReservable(),
                 a.getDescuentoApartadoPorcentaje(), a.isActivo(),
                 a.getDisciplinas().stream().map(Disciplina::getId).collect(Collectors.toSet()),
-                a.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet())
+                a.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet()),
+                a.getDescuentoMaximoMonto(), a.getDescuentoMaximoPorcentaje()
         );
     }
 }

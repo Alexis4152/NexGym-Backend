@@ -11,15 +11,15 @@ public record VentaRequest(
         @Email @Size(max = 150) String clienteEmail,
         @NotNull String metodoPago,
         @NotNull String tipoTicket,
-        BigDecimal descuento,
-        BigDecimal impuesto,
-        BigDecimal montoRecibido,
+        @PositiveOrZero @DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2) @Digits(integer = Limites.DINERO_12_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal descuento,
+        @PositiveOrZero @DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2) @Digits(integer = Limites.DINERO_12_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal impuesto,
+        @PositiveOrZero @DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2) @Digits(integer = Limites.DINERO_12_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal montoRecibido,
         @Size(max = 300) String notas,
         @NotEmpty @Valid List<ItemRequest> items
 ) {
     public record ItemRequest(
             @NotNull Long articuloId,
             @NotNull @Positive Integer cantidad,
-            BigDecimal descuento
+            @PositiveOrZero @DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2) @Digits(integer = Limites.DINERO_12_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal descuento
     ) {}
 }

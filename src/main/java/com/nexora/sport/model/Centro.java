@@ -120,6 +120,11 @@ public class Centro {
     @Column(name = "conteo_ciego", nullable = false, columnDefinition = "boolean default false")
     private boolean conteoCiego = false;
 
+    /** El reporte de fin de dia de las cajas le llega al dueño del centro por default; puede
+     * apagarlo (ver DestinatariosReporteCajaService). */
+    @Column(name = "reporte_caja_al_dueno", nullable = false, columnDefinition = "boolean default true")
+    private boolean reporteCajaAlDueno = true;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 }

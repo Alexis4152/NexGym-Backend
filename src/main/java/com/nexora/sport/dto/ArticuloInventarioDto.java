@@ -28,5 +28,7 @@ public record ArticuloInventarioDto(
         BigDecimal descuentoApartadoPorcentaje,
         boolean activo,
         Set<Long> disciplinaIds,
-        Set<String> disciplinaNombres
+        Set<String> disciplinaNombres,
+        BigDecimal descuentoMaximoMonto,
+        BigDecimal descuentoMaximoPorcentaje
 ) {}

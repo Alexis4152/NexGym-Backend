@@ -12,11 +12,15 @@ import com.nexora.sport.security.JwtTokenProvider;
 import com.nexora.sport.util.PasswordGenerator;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 @Service
@@ -30,6 +34,11 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final MailService mailService;
     private final UsuarioService usuarioService;
+
+    // Complementa el límite por IP (RateLimitInterceptor): ese frena probar muchas cuentas desde
+    // una IP; este, el ataque contra UNA cuenta repartido entre varias IPs.
+    private static final int MAX_INTENTOS_FALLIDOS = 5;
+    private static final int MINUTOS_BLOQUEO = 15;
 
     @Value("${app.jwt.refresh-token-expiration-hours}")
     private long refreshHours;
@@ -54,15 +63,56 @@ public class AuthService {
 
     public record LoginResult(LoginResponse response, String refreshToken) {}
 
-    @Transactional
+    // noRollbackFor: el intento fallido se guarda y luego se relanza BadCredentialsException;
+    // sin esto, la excepción revertiría el contador junto con todo lo demás.
+    @Transactional(noRollbackFor = BadCredentialsException.class)
     public LoginResult login(LoginRequest request) {
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.email(), request.password()));
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.email(), request.password()));
+        } catch (LockedException e) {
+            String espera = usuarioRepository.findByEmailAndDeletedAtIsNull(request.email())
+                    .map(Usuario::getBloqueadoHasta)
+                    .map(hasta -> "Intenta de nuevo en " + Math.max(1, Duration.between(LocalDateTime.now(), hasta).toMinutes() + 1) + " minuto(s).")
+                    .orElse("Intenta de nuevo más tarde.");
+            throw new IllegalStateException("Cuenta bloqueada temporalmente por varios intentos fallidos. " + espera);
+        } catch (DisabledException e) {
+            throw new IllegalStateException("Tu cuenta está desactivada. Contacta a tu administrador.");
+        } catch (BadCredentialsException e) {
+            registrarIntentoFallido(request.email());
+            throw e;
+        }
         Usuario usuario = usuarioRepository.findByEmailAndDeletedAtIsNull(request.email())
                 .orElseThrow(() -> new IllegalStateException("Credenciales invalidas"));
+        if (usuario.getBloqueadoHasta() != null || (usuario.getIntentosFallidos() != null && usuario.getIntentosFallidos() > 0)) {
+            usuario.setIntentosFallidos(0);
+            usuario.setBloqueadoHasta(null);
+            usuarioRepository.save(usuario);
+        }
         String accessToken = jwtTokenProvider.generateAccessToken(usuario.getEmail());
         String refreshToken = createRefreshToken(usuario);
         return new LoginResult(new LoginResponse(accessToken, usuarioService.toDto(usuario)), refreshToken);
+    }
+
+    /** Suma un intento a la cuenta (si existe) y la bloquea al llegar al tope. Un correo que no es
+     *  de nadie ya lo rechazó Spring con el mismo error genérico: no hay nada que contar. */
+    private void registrarIntentoFallido(String email) {
+        usuarioRepository.findByEmailAndDeletedAtIsNull(email).ifPresent(usuario -> {
+            int intentos = (usuario.getIntentosFallidos() == null ? 0 : usuario.getIntentosFallidos()) + 1;
+            usuario.setIntentosFallidos(intentos);
+            if (intentos >= MAX_INTENTOS_FALLIDOS) {
+                usuario.setBloqueadoHasta(LocalDateTime.now().plusMinutes(MINUTOS_BLOQUEO));
+                usuario.setIntentosFallidos(0);
+            }
+            usuarioRepository.save(usuario);
+        });
+    }
+
+    /** Borra refresh tokens y códigos de recuperación ya vencidos (ver TokenPurgeJob). */
+    @Transactional
+    public int purgarTokensVencidos() {
+        LocalDateTime ahora = LocalDateTime.now();
+        return refreshTokenRepository.deleteVencidos(ahora) + passwordResetTokenRepository.deleteVencidos(ahora);
     }
 
     private String createRefreshToken(Usuario usuario) {
@@ -128,6 +178,9 @@ public class AuthService {
         Usuario usuario = token.getUsuario();
         usuario.setPasswordHash(passwordEncoder.encode(newPassword));
         usuario.setMustChangePassword(false);
+        // Quien recuperó su contraseña por correo ya probó que es el dueño: se desbloquea.
+        usuario.setIntentosFallidos(0);
+        usuario.setBloqueadoHasta(null);
         usuarioRepository.save(usuario);
         token.setUsed(true);
         passwordResetTokenRepository.save(token);
@@ -140,5 +193,14 @@ public class AuthService {
         usuario.setMustChangePassword(false);
         usuarioRepository.save(usuario);
         refreshTokenRepository.revokeAllForUser(usuario.getId());
+    }
+
+    /** Salida de la pantalla obligatoria del primer login: una vez aceptados no se vuelven a pedir. */
+    @Transactional
+    public void aceptarTerminos(Usuario usuario) {
+        LocalDateTime ahora = LocalDateTime.now();
+        usuario.setTerminosAceptadosEn(ahora);
+        usuario.setAvisoPrivacidadAceptadoEn(ahora);
+        usuarioRepository.save(usuario);
     }
 }

@@ -1,5 +1,7 @@
 package com.nexora.sport.dto;
 
+import jakarta.validation.constraints.*;
+
 import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
@@ -14,10 +16,12 @@ public record MembresiaRequest(
         /** Por defecto hoy; en una renovacion anticipada/tardia se recalcula (ver MembresiaService#renovar). */
         LocalDate fechaInicio,
         /** Descuento sobre plan.precio; el total contratado (precioFinal) se calcula en el servidor. */
-        BigDecimal descuento,
+        @PositiveOrZero @DecimalMax(value = Limites.DINERO_10_2, message = Limites.MSG_DINERO_10_2) @Digits(integer = Limites.DINERO_10_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal descuento,
         /** Pago inicial opcional (0/null = queda toda la deuda como saldo, solo permitido si el plan permite abonos). */
-        BigDecimal montoPagoInicial,
+        @PositiveOrZero @DecimalMax(value = Limites.DINERO_10_2, message = Limites.MSG_DINERO_10_2) @Digits(integer = Limites.DINERO_10_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal montoPagoInicial,
         String metodoPago,
         /** Sucursal donde prefiere tomar clases (regla de inicio por clase disponible hoy). Null = la del alumno. */
-        Long sucursalPreferidaId
+        Long sucursalPreferidaId,
+        /** Recepcion le advirtio al alumno lo de los horarios; obligatorio si ya tiene otra membresia vigente. */
+        Boolean aceptaAvisoCruce
 ) {}

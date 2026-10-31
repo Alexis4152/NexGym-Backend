@@ -15,7 +15,10 @@ public record CajaRegistradoraEstadoDto(
         String sucursalNombre,
         boolean activo,
         CorteAbierto corteAbierto,
-        Pendiente pendiente
+        Pendiente pendiente,
+        /** Ya hizo su corte de fin de dia hoy: solo un administrador la vuelve a abrir (o la reabre). */
+        boolean finDia,
+        LocalDateTime ultimoFinDiaEn
 ) {
     /** efectivoEsperado solo lo ve un administrador (a un cajero no le toca y en conteo ciego lo revelaria). */
     public record CorteAbierto(Long corteId, Long usuarioId, String usuarioNombre, LocalDateTime abiertoEn,

@@ -75,6 +75,26 @@ public class CorteCajaController {
         return ApiResponse.ok("Corte cerrado", corteCajaService.cerrar(id, actor, request));
     }
 
+    /** Corte de fin de dia: cierre con arqueo + reporte del dia de la caja por correo + caja bloqueada hasta manana. */
+    @PostMapping("/{id}/fin-de-dia")
+    @PreAuthorize("@sectionAccess.check('TIENDA') and @permisoAccess.check('CAJA_CERRAR')")
+    public ApiResponse<CorteCajaDto> finDeDia(@PathVariable Long id, @AuthenticationPrincipal Usuario actor,
+                                               @Valid @RequestBody CerrarCorteRequest request) {
+        return ApiResponse.ok("Corte de fin de dia realizado", corteCajaService.finDeDia(id, actor, request));
+    }
+
+    /** Resolver la diferencia del arqueo (administradores): { resolucion, nota, responsableId? }. */
+    @PostMapping("/{id}/resolver-arqueo")
+    public ApiResponse<CorteCajaDto> resolverArqueo(@PathVariable Long id, @AuthenticationPrincipal Usuario actor,
+                                                     @Valid @RequestBody ResolverArqueoRequest request) {
+        return ApiResponse.ok("Diferencia de arqueo resuelta", corteCajaService.resolverArqueo(id, actor, request));
+    }
+
+    @GetMapping("/arqueos/sin-resolver")
+    public ApiResponse<Long> arqueosSinResolver(@AuthenticationPrincipal Usuario actor) {
+        return ApiResponse.ok(corteCajaService.contarArqueosSinResolver(actor));
+    }
+
     /** Cierre forzado por un administrador (valida el nivel en el servicio). */
     @PostMapping("/{id}/forzar-cierre")
     public ApiResponse<CorteCajaDto> forzarCierre(@PathVariable Long id, @AuthenticationPrincipal Usuario actor,

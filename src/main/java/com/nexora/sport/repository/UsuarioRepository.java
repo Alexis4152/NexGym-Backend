@@ -31,4 +31,11 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
     @Query("select u from Usuario u where u.deletedAt is null and u.activo = true " +
            "and u.rol.nivel = com.nexora.sport.model.NivelJerarquia.SUPER_ADMIN")
     List<Usuario> superAdminsActivos();
+
+    /** Usuarios activos de un centro con cierto nivel (dueños para el reporte de caja, o sus
+     *  administradores como respaldo). Incluye a quien tiene el centro como adicional. */
+    @Query("select distinct u from Usuario u left join u.centro c left join u.centrosAdicionales ca where u.deletedAt is null " +
+           "and u.activo = true and u.rol.nivel = :nivel and (c.id = :centroId or ca.id = :centroId)")
+    List<Usuario> activosDelCentroConNivel(@Param("centroId") Long centroId,
+                                           @Param("nivel") com.nexora.sport.model.NivelJerarquia nivel);
 }

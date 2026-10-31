@@ -85,7 +85,7 @@ public class CentroService {
     }
 
     @Transactional
-    public CentroDto actualizar(Long id, CentroRequest request) {
+    public CentroDto actualizar(Usuario actor, Long id, CentroRequest request) {
         if (request.domicilio() == null) {
             throw new FieldConflictException("domicilio", "El domicilio del centro es obligatorio");
         }
@@ -93,6 +93,8 @@ public class CentroService {
             throw new FieldConflictException("domicilio.codigoPostal", "Ese codigo postal no existe en el catalogo de SEPOMEX");
         }
         Centro centro = buscar(id);
+        TopeDescuento.validarConfiguracion(actor, centro.getMontoMaximoDescuentoApartado(), centro.getPorcentajeMaximoDescuentoApartado(),
+                request.montoMaximoDescuentoApartado(), request.porcentajeMaximoDescuentoApartado());
         aplicar(centro, request);
         centro = centroRepository.save(centro);
         sucursalService.heredarDomicilioDelCentro(centro);

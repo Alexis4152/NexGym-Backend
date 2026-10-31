@@ -94,4 +94,9 @@ public class ApartadoPlan {
 
     @Column(name = "motivo_cancelacion", length = 500)
     private String motivoCancelacion;
+
+    /** El cliente ya tenia otra membresia vigente o apartada y acepto el aviso de validar en
+     *  recepcion que los horarios no se crucen. Null = no aplico. */
+    @Column(name = "aviso_cruce_aceptado_en")
+    private LocalDateTime avisoCruceAceptadoEn;
 }

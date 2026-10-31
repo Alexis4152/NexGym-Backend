@@ -1,5 +1,7 @@
 package com.nexora.sport.dto;
 
+import jakarta.validation.constraints.*;
+
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -12,8 +14,8 @@ import jakarta.validation.constraints.NotNull;
  */
 public record MailConfigRequest(
         @NotNull Boolean enabled,
-        @NotBlank String smtpHost,
+        @NotBlank @Size(max = 150) String smtpHost,
         @NotNull @Min(1) @Max(65535) Integer smtpPort,
-        @NotBlank @Email String smtpUsername,
-        String smtpPassword
+        @NotBlank @Email @Size(max = 150) String smtpUsername,
+        @Size(max = 150) String smtpPassword
 ) {}
