@@ -50,11 +50,20 @@ public class NotificacionSchedulerService {
     private final AlumnoRepository alumnoRepository;
     private final ReporteAlumnoService reporteAlumnoService;
     private final NotificacionService notificacionService;
+    private final com.nexora.sport.repository.ClaseRepository claseRepository;
+    private final com.nexora.sport.repository.InscripcionClaseRepository inscripcionRepository;
+    private final CalendarioCentroService calendario;
 
     public NotificacionSchedulerService(CentroRepository centroRepository, MembresiaRepository membresiaRepository,
                                          PagoMembresiaRepository pagoMembresiaRepository, ReservaRepository reservaRepository,
                                          AlumnoRepository alumnoRepository, ReporteAlumnoService reporteAlumnoService,
-                                         NotificacionService notificacionService) {
+                                         NotificacionService notificacionService,
+                                         com.nexora.sport.repository.ClaseRepository claseRepository,
+                                         com.nexora.sport.repository.InscripcionClaseRepository inscripcionRepository,
+                                         CalendarioCentroService calendario) {
+        this.claseRepository = claseRepository;
+        this.inscripcionRepository = inscripcionRepository;
+        this.calendario = calendario;
         this.centroRepository = centroRepository;
         this.membresiaRepository = membresiaRepository;
         this.pagoMembresiaRepository = pagoMembresiaRepository;
@@ -121,7 +130,28 @@ public class NotificacionSchedulerService {
                 .map(Integer::parseInt).collect(Collectors.toSet());
     }
 
-    /** Corre cada 15 min (ver NotificacionClaseRecordatorioJob): recordatorios de clases reservadas. */
+    /**
+     * Recordatorio para quien tiene horario fijo, en las ocurrencias de hoy y manana que caen
+     * dentro del umbral. Solo dias habiles del centro y solo si su lugar esta apartado ese dia
+     * (InscripcionClaseRepository#findOcupando ya excluye membresia vencida y avisos de ausencia).
+     * El dedupeKey (inscripcion + fecha) evita repetirlo cada 15 minutos.
+     */
+    private void recordatoriosHorarioFijo(Centro centro, LocalDateTime ahora, int horas) {
+        for (LocalDate fecha : List.of(ahora.toLocalDate(), ahora.toLocalDate().plusDays(1))) {
+            if (!calendario.esDiaHabil(centro, fecha)) continue;
+            var dia = CupoClaseService.diaDe(fecha);
+            for (var c : claseRepository.findByCentroIdAndActivoTrue(centro.getId())) {
+                if (c.getDiaSemana() != dia) continue;
+                long minutosFaltantes = ChronoUnit.MINUTES.between(ahora, LocalDateTime.of(fecha, c.getHoraInicio()));
+                if (minutosFaltantes <= 0 || minutosFaltantes > horas * 60L) continue;
+                for (var i : inscripcionRepository.findOcupando(c.getId(), fecha)) {
+                    notificacionService.notificarClaseRecordatorio(i, fecha);
+                }
+            }
+        }
+    }
+
+    /** Corre cada 15 min (ver NotificacionClaseRecordatorioJob): recordatorios de clases reservadas y horarios fijos. */
     @Transactional
     public void procesarRecordatoriosClase() {
         LocalDateTime ahora = LocalDateTime.now(ZONE);
@@ -142,6 +172,7 @@ public class NotificacionSchedulerService {
                         notificacionService.notificarClaseRecordatorio(r);
                     }
                 }
+                recordatoriosHorarioFijo(centro, ahora, horas);
             } catch (Exception e) {
                 log.error("Fallo procesando recordatorios de clase del centro {}: {}", centro.getId(), e.getMessage(), e);
             }

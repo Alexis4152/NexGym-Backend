@@ -71,6 +71,33 @@ public class MigracionesUnaVez implements CommandLineRunner {
         aplicar("2026-10-tope-desde-descuento-apartado",
                 "update articulos_inventario set descuento_maximo_porcentaje = descuento_apartado_porcentaje " +
                 "where descuento_apartado_porcentaje > 0 and descuento_maximo_porcentaje is null and descuento_maximo_monto is null");
+
+        // Una asistencia por alumno, clase y dia (o por acceso libre a una disciplina y dia): un
+        // doble escaneo simultaneo no descuenta dos clases. AsistenciaService lo valida antes con
+        // mensaje claro; esto solo cubre la carrera entre dos peticiones al mismo tiempo.
+        aplicar("2026-11-asistencia-unica-por-dia",
+                "create unique index if not exists ux_asistencias_alumno_clase_fecha " +
+                "on asistencias (alumno_id, clase_id, fecha) where clase_id is not null; " +
+                "create unique index if not exists ux_asistencias_alumno_libre_fecha " +
+                "on asistencias (alumno_id, disciplina_id, fecha) where clase_id is null and disciplina_id is not null");
+
+        // Una asistencia anulada ya no cuenta: se puede volver a registrar la buena ese mismo dia.
+        aplicar("2026-11-asistencia-unica-sin-anuladas",
+                "drop index if exists ux_asistencias_alumno_clase_fecha; " +
+                "drop index if exists ux_asistencias_alumno_libre_fecha; " +
+                "create unique index ux_asistencias_alumno_clase_fecha " +
+                "on asistencias (alumno_id, clase_id, fecha) where clase_id is not null and anulada = false; " +
+                "create unique index ux_asistencias_alumno_libre_fecha " +
+                "on asistencias (alumno_id, disciplina_id, fecha) where clase_id is null and disciplina_id is not null and anulada = false");
+
+        // Un solo horario fijo activo por alumno y clase (dos altas simultaneas no lo duplican).
+        aplicar("2026-11-inscripcion-clase-unica",
+                "create unique index if not exists ux_inscripciones_clase_activa " +
+                "on inscripciones_clase (alumno_id, clase_id) where activa = true");
+
+        // Enlace personal "Mis clases" (Alumno#tokenMisClases) para los alumnos que ya existian.
+        aplicar("2026-11-token-mis-clases",
+                "update alumnos set token_mis_clases = gen_random_uuid()::text where token_mis_clases is null");
     }
 
     private void aplicar(String clave, String sql) {

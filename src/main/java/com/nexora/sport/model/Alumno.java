@@ -57,6 +57,13 @@ public class Alumno {
     @Column(name = "codigo_qr", unique = true, length = 40)
     private String codigoQr;
 
+    /** Token opaco (UUID) del enlace personal "Mis clases" (/mis-clases/{token}): sin cuenta ni
+     * contrasena, el alumno ve ahi sus horarios fijos y reservas y avisa que no ira (libera su
+     * lugar). Distinto del QR a proposito: el QR registra asistencia y se ensena en recepcion;
+     * este se manda por correo/WhatsApp. Se puede regenerar si se comparte por error. */
+    @Column(name = "token_mis_clases", unique = true, length = 40)
+    private String tokenMisClases;
+
     @Column(length = 1000)
     private String observaciones;
 

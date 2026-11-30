@@ -136,6 +136,7 @@ public class CentroService {
         if (request.notificacionesHorasAntesClase() != null) centro.setNotificacionesHorasAntesClase(request.notificacionesHorasAntesClase());
         centro.setHoraCierreAutomaticoCorte(request.horaCierreAutomaticoCorte());
         if (request.conteoCiego() != null) centro.setConteoCiego(request.conteoCiego());
+        if (request.operaDomingos() != null) centro.setOperaDomingos(request.operaDomingos());
 
         String slug = request.slugPublico();
         if (slug == null || slug.isBlank()) {
@@ -168,6 +169,6 @@ public class CentroService {
                 c.isNotificacionesMembresiaActivo(), c.isNotificacionesClaseActivo(),
                 c.isNotificacionesEmailActivo(), c.isNotificacionesInternoActivo(),
                 c.getNotificacionesDiasAntesVencimiento(), c.getNotificacionesHorasAntesClase(),
-                c.getHoraCierreAutomaticoCorte(), c.isConteoCiego());
+                c.getHoraCierreAutomaticoCorte(), c.isConteoCiego(), c.isOperaDomingos());
     }
 }

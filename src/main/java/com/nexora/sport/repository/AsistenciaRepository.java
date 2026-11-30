@@ -26,6 +26,11 @@ public interface AsistenciaRepository extends JpaRepository<Asistencia, Long> {
                                         @Param("disciplinaIds") java.util.Collection<Long> disciplinaIds,
                                         Pageable pageable);
     long countByCentroIdAndFecha(Long centroId, LocalDate fecha);
+
+    /** Lo que ya registro hoy (para no repetir la misma clase o el mismo acceso libre). */
+    List<Asistencia> findByAlumnoIdAndFecha(Long alumnoId, LocalDate fecha);
+
+    List<Asistencia> findByClaseIdAndFecha(Long claseId, LocalDate fecha);
     Page<Asistencia> findByAlumnoId(Long alumnoId, Pageable pageable);
 
     long countByCentroIdAndFechaBetween(Long centroId, LocalDate desde, LocalDate hasta);
@@ -35,7 +40,7 @@ public interface AsistenciaRepository extends JpaRepository<Asistencia, Long> {
 
     @Query(nativeQuery = true, value =
             "select a.fecha, 0 as total, count(*) as cantidad from asistencias a " +
-            "where a.centro_id = :centroId and a.fecha between :desde and :hasta group by a.fecha order by a.fecha")
+            "where a.centro_id = :centroId and a.anulada = false and a.fecha between :desde and :hasta group by a.fecha order by a.fecha")
     List<Object[]> porDia(@Param("centroId") Long centroId, @Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta);
 
     @Query("select a.disciplina.id, a.disciplina.nombre, count(a), 0 from Asistencia a " +

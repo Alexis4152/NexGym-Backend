@@ -35,6 +35,8 @@ public interface AlumnoRepository extends JpaRepository<Alumno, Long> {
 
     java.util.Optional<Alumno> findByCodigoQrAndDeletedAtIsNull(String codigoQr);
 
+    java.util.Optional<Alumno> findByTokenMisClasesAndDeletedAtIsNull(String tokenMisClases);
+
     /** Posibles coincidencias con el cliente de un apartado de plan (para no duplicar alumnos
      * al convertirlo): mismo correo, mismo telefono (ultimos 10 digitos, sin importar lada o
      * separadores) o nombre parecido. Los parametros vacios no empatan nada. */

@@ -65,6 +65,14 @@ public final class NotificacionTemplates {
     public static final String CLASE_RECORDATORIO_TITULO = "Recordatorio de clase";
     public static final String CLASE_RECORDATORIO_MSG = "Tu clase de {{disciplina}} comienza el {{fecha}} a las {{hora}}.";
 
+    /** Se agrega al recordatorio de clase cuando el alumno tiene enlace "Mis clases". */
+    public static final String CLASE_RECORDATORIO_ENLACE_MSG = " ¿No podrás asistir? Avisa aquí para liberar tu lugar: {{enlace}}";
+
+    // ---- Horario fijo (InscripcionClase): mismos tipos de notificacion, sin hablar de "reserva" ----
+    public static final String HORARIO_FIJO_CANCELADO_MSG = "La clase de {{disciplina}} de los {{dia}} a las {{hora}} en {{centro}} fue cancelada. Tu horario fijo quedó dado de baja.";
+    public static final String HORARIO_FIJO_CAMBIADO_MSG = "La clase de {{disciplina}} de tu horario fijo cambió: antes {{diaAnterior}} a las {{horaAnterior}}, ahora {{dia}} a las {{horaNueva}}. Conservas tu lugar.";
+    public static final String HORARIO_FIJO_INSTRUCTOR_MSG = "La clase de {{disciplina}} de tu horario fijo ({{dia}} a las {{hora}}) ahora será impartida por {{instructorNuevo}}.";
+
     // ---- Avisos administrativos (CENTRO_ADMIN, solo interno) ----
     public static final String ADMIN_MEMBRESIAS_POR_VENCER_TITULO = "Membresías por vencer esta semana";
     public static final String ADMIN_MEMBRESIAS_POR_VENCER_MSG = "{{cantidad}} membresía(s) vencen en los próximos 7 días.";

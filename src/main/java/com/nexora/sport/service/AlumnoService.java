@@ -40,12 +40,15 @@ public class AlumnoService {
     private final MailService mailService;
     private final NotificacionService notificacionService;
     private final AlcanceInstructorService alcanceInstructor;
+    private final EnlaceMisClases enlaceMisClases;
 
     public AlumnoService(AlumnoRepository alumnoRepository, DisciplinaRepository disciplinaRepository,
                           CentroRepository centroRepository, SucursalRepository sucursalRepository,
                           TenantScope tenantScope, FileStorageService fileStorageService,
                           ApartadoPdfService apartadoPdfService, MailService mailService,
-                          NotificacionService notificacionService, AlcanceInstructorService alcanceInstructor) {
+                          NotificacionService notificacionService, AlcanceInstructorService alcanceInstructor,
+                          EnlaceMisClases enlaceMisClases) {
+        this.enlaceMisClases = enlaceMisClases;
         this.notificacionService = notificacionService;
         this.alcanceInstructor = alcanceInstructor;
         this.alumnoRepository = alumnoRepository;
@@ -115,6 +118,7 @@ public class AlumnoService {
         alumno.setCentro(centroRepository.getReferenceById(centroId));
         alumno.setSucursal(resolverSucursal(centroId, request.sucursalId()));
         alumno.setCodigoQr(UUID.randomUUID().toString());
+        alumno.setTokenMisClases(UUID.randomUUID().toString());
         aplicar(alumno, request);
         alumno = alumnoRepository.save(alumno);
         enviarQrPorCorreo(alumno);
@@ -135,7 +139,10 @@ public class AlumnoService {
         String cuerpo = "Hola " + alumno.getNombre() + ",\n\n" +
                 "Este es tu codigo QR personal de " + nombreCentro + ". Muestralo en recepcion (o pasalo por el " +
                 "lector) para registrar tu asistencia y agilizar tus compras y clases.\n\n" +
-                "Guardalo en tu telefono o imprimelo -- es unico e intransferible.";
+                "Guardalo en tu telefono o imprimelo -- es unico e intransferible." +
+                (enlaceMisClases.de(alumno) != null
+                        ? "\n\nEn este enlace ves tus clases y puedes avisar si no vas a ir, para liberar tu lugar:\n" + enlaceMisClases.de(alumno)
+                        : "");
         mailService.enviarConAdjunto(MailService.Remitente.de(alumno.getCentro()), alumno.getEmail(), "Tu codigo QR de acceso — " + nombreCentro,
                 cuerpo, "codigo-qr.png", qrPng);
     }
@@ -145,7 +152,7 @@ public class AlumnoService {
      * barras (ver InventarioService/InstructorService). Nunca cruza de Centro. */
     @Transactional(readOnly = true)
     public AlumnoDto buscarPorQr(Usuario actor, String codigoQr) {
-        Alumno alumno = alumnoRepository.findByCodigoQrAndDeletedAtIsNull(codigoQr)
+        Alumno alumno = alumnoRepository.findByCodigoQrAndDeletedAtIsNull(normalizarQr(codigoQr))
                 .orElseThrow(() -> new ResourceNotFoundException("Ningun alumno tiene ese codigo QR"));
         Long centroId = tenantScope.scopeId(actor);
         if (alumno.getCentro() == null || !alumno.getCentro().getId().equals(centroId)) {
@@ -157,6 +164,18 @@ public class AlumnoService {
             throw new ResourceNotFoundException("Ese alumno no esta registrado a tus clases");
         }
         return toDto(alumno);
+    }
+
+    /** Los lectores USB vienen configurados como teclado de EE.UU.: en una PC con teclado en
+     * espanol el guion del UUID llega como ' (u otro simbolo) y a veces en mayusculas. Si
+     * quitando todo lo que no es hexadecimal quedan los 32 caracteres de un UUID, se rearma
+     * con sus guiones; si no, se busca tal cual (sin espacios). */
+    static String normalizarQr(String codigoQr) {
+        String limpio = codigoQr == null ? "" : codigoQr.trim();
+        String hex = limpio.toLowerCase().replaceAll("[^0-9a-f]", "");
+        if (hex.length() != 32) return limpio;
+        return hex.substring(0, 8) + "-" + hex.substring(8, 12) + "-" + hex.substring(12, 16) + "-"
+                + hex.substring(16, 20) + "-" + hex.substring(20);
     }
 
     /** Por si se pierde/daña la credencial impresa: invalida el QR anterior (deja de

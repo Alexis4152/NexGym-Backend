@@ -22,7 +22,8 @@ import java.util.stream.Collectors;
  *  1. Se revisa si HOY todavia queda una clase activa de una disciplina de la membresia, que
  *     aun no haya empezado, con lugares disponibles (capacidad - reservas no canceladas de
  *     hoy), en la sucursal de preferencia del alumno (si no tiene, en cualquiera del centro).
- *  2. Si NO queda: la membresia arranca el siguiente dia habil (los domingos no cuentan).
+ *  2. Si NO queda: la membresia arranca el siguiente dia habil del centro (ver
+ *     CalendarioCentroService: sus dias de operacion y dias inhabiles registrados).
  *  3. Si SI queda: queda PENDIENTE con inicio el siguiente dia habil, pero si el alumno
  *     registra asistencia HOY la vigencia arranca en ese momento (ver
  *     Membresia#fechaInicioAnticipable y AsistenciaService). Si no asiste, arranca al dia
@@ -35,11 +36,13 @@ public class InicioMembresiaService {
             DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", new Locale("es", "MX"));
 
     private final ClaseRepository claseRepository;
-    private final ReservaRepository reservaRepository;
+    private final CupoClaseService cupoClase;
+    private final CalendarioCentroService calendario;
 
-    public InicioMembresiaService(ClaseRepository claseRepository, ReservaRepository reservaRepository) {
+    public InicioMembresiaService(ClaseRepository claseRepository, CupoClaseService cupoClase, CalendarioCentroService calendario) {
         this.claseRepository = claseRepository;
-        this.reservaRepository = reservaRepository;
+        this.cupoClase = cupoClase;
+        this.calendario = calendario;
     }
 
     public record ClaseHoy(Clase clase, long lugares) {}
@@ -48,14 +51,16 @@ public class InicioMembresiaService {
                                        Sucursal sucursalPreferida) {
         LocalDateTime ahora = LocalDateTime.now();
         LocalDate hoy = ahora.toLocalDate();
-        LocalDate siguiente = siguienteDiaHabil(hoy);
+        LocalDate siguiente = calendario.siguienteDiaHabil(centroId, hoy);
         Optional<ClaseHoy> clase = buscarClaseDisponibleHoy(centroId, plan, disciplinasElegidas, sucursalPreferida, ahora);
 
         if (clase.isEmpty()) {
             String donde = sucursalPreferida != null ? " en " + sucursalPreferida.getNombre() : "";
+            String porque = calendario.esDiaHabil(centroId, hoy)
+                    ? "Ya no hay clases disponibles hoy" + donde + " para su disciplina. "
+                    : "Hoy no es día hábil del centro. ";
             return new InicioMembresiaDto(false, siguiente, null, null, null, null, null,
-                    "Ya no hay clases disponibles hoy" + donde + " para su disciplina. "
-                            + "Su membresía empezará a correr el " + FECHA_TEXTO.format(siguiente) + ".");
+                    porque + "Su membresía empezará a correr el " + FECHA_TEXTO.format(siguiente) + ".");
         }
         Clase c = clase.get().clase();
         return new InicioMembresiaDto(true, siguiente, hoy,
@@ -71,6 +76,8 @@ public class InicioMembresiaService {
     public Optional<ClaseHoy> buscarClaseDisponibleHoy(Long centroId, MembresiaPlan plan, Set<Disciplina> disciplinasElegidas,
                                                        Sucursal sucursalPreferida, LocalDateTime ahora) {
         LocalDate hoy = ahora.toLocalDate();
+        // En un dia que el centro no abre no hay clase que pueda arrancar la membresia hoy.
+        if (!calendario.esDiaHabil(centroId, hoy)) return Optional.empty();
         DiaSemana diaHoy = DiaSemana.values()[hoy.getDayOfWeek().getValue() - 1];
         Set<Long> disciplinasPermitidas = disciplinasPermitidas(plan, disciplinasElegidas);
         return claseRepository.findByCentroIdAndActivoTrue(centroId).stream()
@@ -79,8 +86,7 @@ public class InicioMembresiaService {
                 .filter(c -> disciplinasPermitidas == null || disciplinasPermitidas.contains(c.getDisciplina().getId()))
                 .filter(c -> sucursalPreferida == null || c.getSucursal().getId().equals(sucursalPreferida.getId()))
                 .sorted(Comparator.comparing(Clase::getHoraInicio))
-                .map(c -> new ClaseHoy(c, c.getCapacidadMaxima()
-                        - reservaRepository.countByClaseIdAndFechaAndEstadoNot(c.getId(), hoy, EstadoReserva.CANCELADA)))
+                .map(c -> new ClaseHoy(c, cupoClase.disponibles(c, hoy)))
                 .filter(ch -> ch.lugares() > 0)
                 .findFirst();
     }
@@ -93,11 +99,5 @@ public class InicioMembresiaService {
         }
         if (plan.getDisciplinas() == null || plan.getDisciplinas().isEmpty()) return null;
         return plan.getDisciplinas().stream().map(Disciplina::getId).collect(Collectors.toSet());
-    }
-
-    /** Dia siguiente; si cae en domingo, el lunes. */
-    public static LocalDate siguienteDiaHabil(LocalDate desde) {
-        LocalDate d = desde.plusDays(1);
-        return d.getDayOfWeek() == DayOfWeek.SUNDAY ? d.plusDays(1) : d;
     }
 }

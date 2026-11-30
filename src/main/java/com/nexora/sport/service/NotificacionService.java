@@ -43,11 +43,13 @@ public class NotificacionService {
     private final NotificacionEmailDispatcher emailDispatcher;
     private final InstructorRepository instructorRepository;
     private final TenantScope tenantScope;
+    private final EnlaceMisClases enlaceMisClases;
 
     public NotificacionService(NotificacionRepository notificacionRepository,
                                 NotificacionEnvioRepository notificacionEnvioRepository,
                                 NotificacionEmailDispatcher emailDispatcher, InstructorRepository instructorRepository,
-                                TenantScope tenantScope) {
+                                TenantScope tenantScope, EnlaceMisClases enlaceMisClases) {
+        this.enlaceMisClases = enlaceMisClases;
         this.notificacionRepository = notificacionRepository;
         this.notificacionEnvioRepository = notificacionEnvioRepository;
         this.emailDispatcher = emailDispatcher;
@@ -116,6 +118,12 @@ public class NotificacionService {
         Map<String, String> m = new HashMap<>();
         for (int i = 0; i < kv.length; i += 2) m.put(kv[i], kv[i + 1]);
         return m;
+    }
+
+    /** Liga "¿No podrás asistir?" a su enlace "Mis clases" para que libere su lugar (vacio si no tiene). */
+    private String conEnlaceMisClases(Alumno alumno) {
+        String enlace = enlaceMisClases.de(alumno);
+        return enlace != null ? render(CLASE_RECORDATORIO_ENLACE_MSG, mapOf("enlace", enlace)) : "";
     }
 
     // =====================================================================
@@ -287,6 +295,58 @@ public class NotificacionService {
                 centro.isNotificacionesClaseActivo(), alumno.getEmail());
     }
 
+    // ---- Horario fijo (InscripcionClase) ----
+
+    public void notificarClaseRecordatorio(InscripcionClase i, LocalDate fecha) {
+        Centro centro = i.getCentro();
+        Alumno alumno = i.getAlumno();
+        Clase c = i.getClase();
+        Map<String, String> v = mapOf("disciplina", c.getDisciplina().getNombre(),
+                "fecha", String.valueOf(fecha), "hora", String.valueOf(c.getHoraInicio()));
+        crear(centro, TipoNotificacion.CLASE_RECORDATORIO, TipoDestinatario.ALUMNO, alumno, null,
+                CLASE_RECORDATORIO_TITULO, render(CLASE_RECORDATORIO_MSG, v) + conEnlaceMisClases(alumno),
+                "INSCRIPCION_CLASE", i.getId(), "CLASE_RECORDATORIO_HF:" + i.getId() + ":" + fecha,
+                centro.isNotificacionesClaseActivo(), alumno.getEmail());
+    }
+
+    public void notificarHorarioFijoCancelado(InscripcionClase i) {
+        Centro centro = i.getCentro();
+        Alumno alumno = i.getAlumno();
+        Clase c = i.getClase();
+        Map<String, String> v = mapOf("disciplina", c.getDisciplina().getNombre(), "centro", centro.getNombre(),
+                "dia", c.getDiaSemana().name().toLowerCase(), "hora", String.valueOf(c.getHoraInicio()));
+        crear(centro, TipoNotificacion.CLASE_CANCELADA, TipoDestinatario.ALUMNO, alumno, null,
+                CLASE_CANCELADA_TITULO, render(HORARIO_FIJO_CANCELADO_MSG, v),
+                "INSCRIPCION_CLASE", i.getId(), "HORARIO_FIJO_CANCELADO:" + i.getId(),
+                centro.isNotificacionesClaseActivo(), alumno.getEmail());
+    }
+
+    public void notificarHorarioFijoCambiado(InscripcionClase i, String diaAnterior, String horaAnterior) {
+        Centro centro = i.getCentro();
+        Alumno alumno = i.getAlumno();
+        Clase c = i.getClase();
+        Map<String, String> v = mapOf("disciplina", c.getDisciplina().getNombre(),
+                "diaAnterior", diaAnterior, "horaAnterior", horaAnterior,
+                "dia", c.getDiaSemana().name().toLowerCase(), "horaNueva", String.valueOf(c.getHoraInicio()));
+        crear(centro, TipoNotificacion.CLASE_HORARIO_CAMBIADO, TipoDestinatario.ALUMNO, alumno, null,
+                CLASE_HORARIO_CAMBIADO_TITULO, render(HORARIO_FIJO_CAMBIADO_MSG, v),
+                "INSCRIPCION_CLASE", i.getId(), null,
+                centro.isNotificacionesClaseActivo(), alumno.getEmail());
+    }
+
+    public void notificarHorarioFijoInstructorCambiado(InscripcionClase i, String instructorNuevo) {
+        Centro centro = i.getCentro();
+        Alumno alumno = i.getAlumno();
+        Clase c = i.getClase();
+        Map<String, String> v = mapOf("disciplina", c.getDisciplina().getNombre(),
+                "dia", c.getDiaSemana().name().toLowerCase(), "hora", String.valueOf(c.getHoraInicio()),
+                "instructorNuevo", instructorNuevo != null ? instructorNuevo : "por confirmar");
+        crear(centro, TipoNotificacion.CLASE_INSTRUCTOR_CAMBIADO, TipoDestinatario.ALUMNO, alumno, null,
+                CLASE_INSTRUCTOR_CAMBIADO_TITULO, render(HORARIO_FIJO_INSTRUCTOR_MSG, v),
+                "INSCRIPCION_CLASE", i.getId(), null,
+                centro.isNotificacionesClaseActivo(), alumno.getEmail());
+    }
+
     public void notificarClaseRecordatorio(Reserva r) {
         Centro centro = r.getCentro();
         Alumno alumno = r.getAlumno();
@@ -294,7 +354,7 @@ public class NotificacionService {
         Map<String, String> v = mapOf("disciplina", c.getDisciplina().getNombre(),
                 "fecha", String.valueOf(r.getFecha()), "hora", String.valueOf(c.getHoraInicio()));
         crear(centro, TipoNotificacion.CLASE_RECORDATORIO, TipoDestinatario.ALUMNO, alumno, null,
-                CLASE_RECORDATORIO_TITULO, render(CLASE_RECORDATORIO_MSG, v),
+                CLASE_RECORDATORIO_TITULO, render(CLASE_RECORDATORIO_MSG, v) + conEnlaceMisClases(alumno),
                 "RESERVA", r.getId(), "CLASE_RECORDATORIO:" + r.getId(),
                 centro.isNotificacionesClaseActivo(), alumno.getEmail());
     }

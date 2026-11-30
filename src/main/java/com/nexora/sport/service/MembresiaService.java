@@ -192,48 +192,65 @@ public class MembresiaService {
      */
     @Transactional
     public Membresia resolverParaAsistencia(Alumno alumno, Disciplina disciplina) {
+        return usablesHoy(alumno).stream()
+                .filter(m -> cubreDisciplina(m, disciplina))
+                .findFirst()
+                .map(this::arrancarSiEsSuDia)
+                .orElseThrow(() -> new IllegalStateException(motivoSinMembresia(alumno, disciplina)));
+    }
+
+    /** Membresias del alumno con las que HOY puede entrar (ver #esUsableHoy), mas recientes primero. */
+    @Transactional(readOnly = true)
+    public List<Membresia> usablesHoy(Alumno alumno) {
+        return membresiaRepository.findByAlumnoIdOrderByFechaInicioDesc(alumno.getId()).stream()
+                .filter(this::esUsableHoy)
+                .toList();
+    }
+
+    /** ACTIVA dentro de su vigencia y con clases por usar, o PENDIENTE comprada hoy que arranca con esta asistencia. */
+    public boolean esUsableHoy(Membresia m) {
         LocalDate hoy = LocalDate.now();
+        if (m.getEstado() == EstadoMembresia.PENDIENTE) return hoy.equals(m.getFechaInicioAnticipable());
+        return m.getEstado() == EstadoMembresia.ACTIVA
+                && !m.getFechaInicio().isAfter(hoy) && (m.getFechaFin() == null || !m.getFechaFin().isBefore(hoy))
+                && (m.getClasesRestantes() == null || m.getClasesRestantes() > 0);
+    }
+
+    /** Regla de inicio por disponibilidad: si sigue PENDIENTE y hoy es su fechaInicioAnticipable, arranca ya. */
+    @Transactional
+    public Membresia arrancarSiEsSuDia(Membresia m) {
+        LocalDate hoy = LocalDate.now();
+        if (m.getEstado() != EstadoMembresia.PENDIENTE || !hoy.equals(m.getFechaInicioAnticipable())) return m;
+        m.setFechaInicio(hoy);
+        m.setFechaFin(calcularFin(m.getPlan(), hoy));
+        m.setFechaInicioAnticipable(null);
+        m.setEstado(EstadoMembresia.ACTIVA);
+        return membresiaRepository.save(m);
+    }
+
+    /** Por que el alumno no puede entrar (a la disciplina, si se indica): para mostrarlo tal cual en recepcion. */
+    @Transactional(readOnly = true)
+    public String motivoSinMembresia(Alumno alumno, Disciplina disciplina) {
         List<Membresia> todas = membresiaRepository.findByAlumnoIdOrderByFechaInicioDesc(alumno.getId());
         List<Membresia> cubren = todas.stream().filter(m -> cubreDisciplina(m, disciplina)).toList();
-
-        Optional<Membresia> activa = cubren.stream()
-                .filter(m -> m.getEstado() == EstadoMembresia.ACTIVA)
-                .filter(m -> !m.getFechaInicio().isAfter(hoy) && (m.getFechaFin() == null || !m.getFechaFin().isBefore(hoy)))
-                .filter(m -> m.getClasesRestantes() == null || m.getClasesRestantes() > 0)
-                .findFirst();
-        if (activa.isPresent()) return activa.get();
-
-        Optional<Membresia> arrancaHoy = cubren.stream()
-                .filter(m -> m.getEstado() == EstadoMembresia.PENDIENTE && hoy.equals(m.getFechaInicioAnticipable()))
-                .findFirst();
-        if (arrancaHoy.isPresent()) {
-            Membresia m = arrancaHoy.get();
-            m.setFechaInicio(hoy);
-            m.setFechaFin(calcularFin(m.getPlan(), hoy));
-            m.setFechaInicioAnticipable(null);
-            m.setEstado(EstadoMembresia.ACTIVA);
-            return membresiaRepository.save(m);
-        }
-
         String nombreDisc = disciplina != null ? " de " + disciplina.getNombre() : "";
         if (todas.isEmpty()) {
-            throw new IllegalStateException(alumno.getNombre() + " no tiene ninguna membresía registrada");
+            return alumno.getNombre() + " no tiene ninguna membresía registrada";
         }
         if (cubren.isEmpty()) {
-            throw new IllegalStateException("La membresía de " + alumno.getNombre() + " no incluye clases" + nombreDisc);
+            return "La membresía de " + alumno.getNombre() + " no incluye clases" + nombreDisc;
         }
         Optional<Membresia> pendiente = cubren.stream().filter(m -> m.getEstado() == EstadoMembresia.PENDIENTE).findFirst();
         if (pendiente.isPresent()) {
-            throw new IllegalStateException("La membresía de " + alumno.getNombre() + " todavía no empieza: arranca el "
-                    + pendiente.get().getFechaInicio());
+            return "La membresía de " + alumno.getNombre() + " todavía no empieza: arranca el " + pendiente.get().getFechaInicio();
         }
         if (cubren.stream().anyMatch(m -> m.getEstado() == EstadoMembresia.SUSPENDIDA)) {
-            throw new IllegalStateException("La membresía de " + alumno.getNombre() + " está suspendida");
+            return "La membresía de " + alumno.getNombre() + " está suspendida";
         }
         if (cubren.stream().anyMatch(m -> m.getEstado() == EstadoMembresia.ACTIVA && m.getClasesRestantes() != null && m.getClasesRestantes() <= 0)) {
-            throw new IllegalStateException(alumno.getNombre() + " ya usó todas las clases de su membresía");
+            return alumno.getNombre() + " ya usó todas las clases de su membresía";
         }
-        throw new IllegalStateException(alumno.getNombre() + " no tiene una membresía vigente" + nombreDisc);
+        return alumno.getNombre() + " no tiene una membresía vigente" + nombreDisc;
     }
 
     /** Descuenta una clase en planes por numero de clases (null = sin limite de clases). */
@@ -244,7 +261,7 @@ public class MembresiaService {
         if (m.getClasesRestantes() <= 0) notificacionService.notificarAdminMembresiaAgotada(m);
     }
 
-    private boolean cubreDisciplina(Membresia m, Disciplina d) {
+    public boolean cubreDisciplina(Membresia m, Disciplina d) {
         if (d == null) return true;
         Set<Long> permitidas = InicioMembresiaService.disciplinasPermitidas(m.getPlan(), m.getDisciplinas());
         return permitidas == null || permitidas.contains(d.getId());

@@ -30,5 +30,7 @@ public record CentroDto(
         Integer notificacionesHorasAntesClase,
         LocalTime horaCierreAutomaticoCorte,
         /** Conteo ciego del corte de caja (ver Centro#conteoCiego). */
-        boolean conteoCiego
+        boolean conteoCiego,
+        /** false = opera de lunes a sabado; true = de lunes a domingo (ver Centro#operaDomingos). */
+        boolean operaDomingos
 ) {}

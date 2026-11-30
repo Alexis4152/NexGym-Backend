@@ -71,6 +71,15 @@ public class Centro {
     @Column(name = "permitir_acceso_con_adeudo", nullable = false)
     private boolean permitirAccesoConAdeudo = true;
 
+    /**
+     * Dias de operacion: false = lunes a sabado (el domingo no es dia habil), true = lunes a
+     * domingo. Junto con los dias inhabiles registrados (ver DiaInhabil) define el "siguiente
+     * dia habil" en que arranca una membresia (ver CalendarioCentroService). No cambia la
+     * duracion de la membresia: esa se cuenta en dias calendario.
+     */
+    @Column(name = "opera_domingos", nullable = false, columnDefinition = "boolean not null default false")
+    private boolean operaDomingos = false;
+
     /** Dias sin asistir para que una membresia activa aparezca en el reporte de riesgo de abandono. */
     @Column(name = "dias_inactividad_riesgo", nullable = false)
     private int diasInactividadRiesgo = 14;

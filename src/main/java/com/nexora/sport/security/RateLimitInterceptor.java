@@ -27,6 +27,7 @@ import java.util.Map;
 public class RateLimitInterceptor implements HandlerInterceptor {
 
     private static final String TIENDA = "/api/public/centros/{slug}";
+    private static final String MIS_CLASES = "/api/public/mis-clases/{token}";
 
     private static final Map<String, LimiteSolicitudes> REGLAS = Map.ofEntries(
             Map.entry("POST:/api/auth/login", new LimiteSolicitudes(10, Duration.ofMinutes(1))),
@@ -38,7 +39,11 @@ public class RateLimitInterceptor implements HandlerInterceptor {
             // Consultan/cancelan con folio + teléfono: acotado para que no se prueben al azar.
             Map.entry("POST:" + TIENDA + "/apartados/consulta", new LimiteSolicitudes(30, Duration.ofMinutes(15))),
             Map.entry("POST:" + TIENDA + "/apartados/consulta-telefono", new LimiteSolicitudes(30, Duration.ofMinutes(15))),
-            Map.entry("POST:" + TIENDA + "/apartados/cancelar", new LimiteSolicitudes(15, Duration.ofMinutes(15)))
+            Map.entry("POST:" + TIENDA + "/apartados/cancelar", new LimiteSolicitudes(15, Duration.ofMinutes(15))),
+            // Enlace "Mis clases" del alumno (el token es la credencial): cambios acotados.
+            Map.entry("POST:" + MIS_CLASES + "/avisos", new LimiteSolicitudes(20, Duration.ofMinutes(15))),
+            Map.entry("DELETE:" + MIS_CLASES + "/avisos/{avisoId}", new LimiteSolicitudes(20, Duration.ofMinutes(15))),
+            Map.entry("POST:" + MIS_CLASES + "/reservas/{reservaId}/cancelar", new LimiteSolicitudes(20, Duration.ofMinutes(15)))
     );
 
     private final ObjectMapper objectMapper;

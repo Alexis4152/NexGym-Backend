@@ -32,5 +32,6 @@ public record CentroRequest(
         @Size(max = 60) String notificacionesDiasAntesVencimiento,
         Integer notificacionesHorasAntesClase,
         LocalTime horaCierreAutomaticoCorte,
-        Boolean conteoCiego
+        Boolean conteoCiego,
+        Boolean operaDomingos
 ) {}

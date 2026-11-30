@@ -8,6 +8,7 @@ import com.nexora.sport.model.*;
 import com.nexora.sport.repository.AlumnoRepository;
 import com.nexora.sport.repository.CentroRepository;
 import com.nexora.sport.repository.ClaseRepository;
+import com.nexora.sport.repository.InscripcionClaseRepository;
 import com.nexora.sport.repository.ReservaRepository;
 import com.nexora.sport.security.TenantScope;
 import org.springframework.data.domain.Pageable;
@@ -24,12 +25,17 @@ public class ReservaService {
     private final TenantScope tenantScope;
     private final NotificacionService notificacionService;
     private final AlcanceInstructorService alcanceInstructor;
+    private final CupoClaseService cupoClase;
+    private final InscripcionClaseRepository inscripcionRepository;
 
     public ReservaService(ReservaRepository reservaRepository, ClaseRepository claseRepository,
                            AlumnoRepository alumnoRepository, CentroRepository centroRepository,
                            TenantScope tenantScope, NotificacionService notificacionService,
-                           AlcanceInstructorService alcanceInstructor) {
+                           AlcanceInstructorService alcanceInstructor, CupoClaseService cupoClase,
+                           InscripcionClaseRepository inscripcionRepository) {
         this.alcanceInstructor = alcanceInstructor;
+        this.cupoClase = cupoClase;
+        this.inscripcionRepository = inscripcionRepository;
         this.reservaRepository = reservaRepository;
         this.claseRepository = claseRepository;
         this.alumnoRepository = alumnoRepository;
@@ -82,7 +88,10 @@ public class ReservaService {
                 clase.getHoraInicio(), clase.getHoraFin(), EstadoReserva.CANCELADA)) {
             throw new IllegalStateException("El alumno ya tiene otra clase inscrita en ese mismo horario");
         }
-        long ocupadas = reservaRepository.countByClaseIdAndFechaAndEstadoNot(clase.getId(), request.fecha(), EstadoReserva.CANCELADA);
+        if (inscripcionRepository.findFirstByAlumnoIdAndClaseIdAndActivaTrue(alumno.getId(), clase.getId()).isPresent()) {
+            throw new IllegalStateException(alumno.getNombre() + " ya tiene esta clase como horario fijo: su lugar ya está apartado");
+        }
+        long ocupadas = cupoClase.ocupados(clase, request.fecha());
         if (ocupadas >= clase.getCapacidadMaxima()) {
             throw new IllegalStateException("La clase ya alcanzo su capacidad maxima para esa fecha");
         }
@@ -109,6 +118,16 @@ public class ReservaService {
         if (!reserva.getCentro().getId().equals(tenantScope.scopeId(actor))) {
             throw new ResourceNotFoundException("Reserva no encontrada");
         }
+        return toDto(aplicarEstado(reserva, estado));
+    }
+
+    /** El alumno cancela su propia reserva desde su enlace "Mis clases" (ver MisClasesService). */
+    @Transactional
+    public void cancelarPorAlumno(Reserva reserva) {
+        aplicarEstado(reserva, EstadoReserva.CANCELADA);
+    }
+
+    private Reserva aplicarEstado(Reserva reserva, EstadoReserva estado) {
         EstadoReserva anterior = reserva.getEstado();
         Clase clase = reserva.getClase();
         // Se checa ANTES de guardar el nuevo estado: si esta reserva es la que hace que
@@ -125,7 +144,7 @@ public class ReservaService {
                 notificacionService.notificarAdminCupoDisponible(clase, reserva.getFecha());
             }
         }
-        return toDto(reserva);
+        return reserva;
     }
 
     public Reserva buscar(Long id) {

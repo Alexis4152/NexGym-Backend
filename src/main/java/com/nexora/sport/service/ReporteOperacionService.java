@@ -34,12 +34,14 @@ public class ReporteOperacionService {
     private final VentaRepository ventaRepository;
     private final PagoMembresiaRepository pagoMembresiaRepository;
     private final TenantScope tenantScope;
+    private final InscripcionClaseRepository inscripcionRepository;
 
     public ReporteOperacionService(AsistenciaRepository asistenciaRepository, ReservaRepository reservaRepository,
                                     ClaseRepository claseRepository, InstructorRepository instructorRepository,
                                     DisciplinaRepository disciplinaRepository, MembresiaRepository membresiaRepository,
                                     VentaRepository ventaRepository, PagoMembresiaRepository pagoMembresiaRepository,
-                                    TenantScope tenantScope) {
+                                    TenantScope tenantScope, InscripcionClaseRepository inscripcionRepository) {
+        this.inscripcionRepository = inscripcionRepository;
         this.asistenciaRepository = asistenciaRepository;
         this.reservaRepository = reservaRepository;
         this.claseRepository = claseRepository;
@@ -76,7 +78,10 @@ public class ReporteOperacionService {
         List<OcupacionClaseDto> resultado = new ArrayList<>();
         for (Clase c : clases) {
             long sesiones = contarSesiones(c.getDiaSemana(), from, to);
-            long reservados = reservaRepository.countByClaseIdAndFechaBetweenAndEstadoNot(c.getId(), from, to, EstadoReserva.CANCELADA);
+            // Lugares apartados: reservas sueltas + horarios fijos vigentes en cada fecha de la clase.
+            long reservados = reservaRepository.countByClaseIdAndFechaBetweenAndEstadoNot(c.getId(), from, to, EstadoReserva.CANCELADA)
+                    + fechasDeClase(c.getDiaSemana(), from, to).stream()
+                            .mapToLong(f -> inscripcionRepository.countOcupando(c.getId(), f)).sum();
             long asistieron = asistenciaRepository.countByClaseIdAndFechaBetween(c.getId(), from, to);
             long capacidadDisponible = c.getCapacidadMaxima() * sesiones;
             BigDecimal ocupacion = capacidadDisponible > 0
@@ -156,6 +161,13 @@ public class ReporteOperacionService {
         }).collect(Collectors.toList());
         resultado.sort((a, b) -> b.totalVentas().add(b.totalPagos()).compareTo(a.totalVentas().add(a.totalPagos())));
         return resultado;
+    }
+
+    private List<LocalDate> fechasDeClase(DiaSemana diaSemana, LocalDate from, LocalDate to) {
+        List<LocalDate> fechas = new ArrayList<>();
+        long offset = (mapDia(diaSemana).getValue() - from.getDayOfWeek().getValue() + 7) % 7;
+        for (LocalDate f = from.plusDays(offset); !f.isAfter(to); f = f.plusWeeks(1)) fechas.add(f);
+        return fechas;
     }
 
     private long contarSesiones(DiaSemana diaSemana, LocalDate from, LocalDate to) {

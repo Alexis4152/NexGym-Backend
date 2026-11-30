@@ -18,6 +18,7 @@ import com.nexora.sport.model.Usuario;
 import com.nexora.sport.repository.CentroRepository;
 import com.nexora.sport.repository.ClaseRepository;
 import com.nexora.sport.repository.DisciplinaRepository;
+import com.nexora.sport.repository.InscripcionClaseRepository;
 import com.nexora.sport.repository.InstructorRepository;
 import com.nexora.sport.repository.LugarRepository;
 import com.nexora.sport.repository.ReservaRepository;
@@ -47,13 +48,18 @@ public class ClaseService {
     private final TenantScope tenantScope;
     private final NotificacionService notificacionService;
     private final AlcanceInstructorService alcanceInstructor;
+    private final CupoClaseService cupoClase;
+    private final InscripcionClaseRepository inscripcionRepository;
 
     public ClaseService(ClaseRepository claseRepository, DisciplinaRepository disciplinaRepository,
                          InstructorRepository instructorRepository, LugarRepository lugarRepository,
                          SucursalRepository sucursalRepository, CentroRepository centroRepository,
                          ReservaRepository reservaRepository, TenantScope tenantScope,
-                         NotificacionService notificacionService, AlcanceInstructorService alcanceInstructor) {
+                         NotificacionService notificacionService, AlcanceInstructorService alcanceInstructor,
+                         CupoClaseService cupoClase, InscripcionClaseRepository inscripcionRepository) {
         this.alcanceInstructor = alcanceInstructor;
+        this.cupoClase = cupoClase;
+        this.inscripcionRepository = inscripcionRepository;
         this.claseRepository = claseRepository;
         this.disciplinaRepository = disciplinaRepository;
         this.instructorRepository = instructorRepository;
@@ -126,8 +132,8 @@ public class ClaseService {
                 .filter(c -> instructorId == null || (c.getInstructor() != null && c.getInstructor().getId().equals(instructorId)))
                 .map(c -> {
                     LocalDate proximaFecha = proximaOcurrencia(c.getDiaSemana());
-                    long reservados = reservaRepository.countByClaseIdAndFechaAndEstadoNot(
-                            c.getId(), proximaFecha, EstadoReserva.CANCELADA);
+                    // Reservas sueltas + horarios fijos vigentes (ver CupoClaseService).
+                    long reservados = cupoClase.ocupados(c, proximaFecha);
                     long disponible = Math.max(0, c.getCapacidadMaxima() - reservados);
                     return new ClaseDisponibleDto(
                             c.getId(), c.getSucursal().getNombre(), c.getDisciplina().getNombre(),
@@ -178,7 +184,10 @@ public class ClaseService {
         Clase clase = buscar(id);
         var horaInicioAnterior = clase.getHoraInicio();
         var horaFinAnterior = clase.getHoraFin();
+        var diaAnterior = clase.getDiaSemana();
         Long instructorAnteriorId = clase.getInstructor() != null ? clase.getInstructor().getId() : null;
+        var horariosFijos = inscripcionRepository.findByClaseIdAndActivaTrue(clase.getId());
+        validarHorariosFijos(clase, horariosFijos, request);
 
         aplicar(actor, clase, request, id);
         clase = claseRepository.save(clase);
@@ -188,7 +197,47 @@ public class ClaseService {
         if (!Objects.equals(instructorAnteriorId, instructorNuevoId)) {
             notificacionService.notificarInstructorClaseAsignada(clase);
         }
+        boolean cambioHorario = clase.getDiaSemana() != diaAnterior
+                || !clase.getHoraInicio().equals(horaInicioAnterior) || !clase.getHoraFin().equals(horaFinAnterior);
+        for (var i : horariosFijos) {
+            if (cambioHorario) {
+                notificacionService.notificarHorarioFijoCambiado(i, diaAnterior.name().toLowerCase(), String.valueOf(horaInicioAnterior));
+            }
+            if (!Objects.equals(instructorAnteriorId, instructorNuevoId)) {
+                notificacionService.notificarHorarioFijoInstructorCambiado(i, clase.getInstructor() != null ? clase.getInstructor().getNombre() : null);
+            }
+        }
         return toDto(clase);
+    }
+
+    /**
+     * Una clase con horarios fijos no puede quedar con menos capacidad que alumnos inscritos, ni
+     * moverse a un dia/hora que se cruce con otro horario fijo de alguno de ellos.
+     */
+    private void validarHorariosFijos(Clase clase, List<com.nexora.sport.model.InscripcionClase> horariosFijos, ClaseRequest request) {
+        if (horariosFijos.isEmpty()) return;
+        if (request.capacidadMaxima() < horariosFijos.size()) {
+            throw new IllegalStateException("La clase tiene " + horariosFijos.size() + " alumnos con horario fijo: la capacidad no puede "
+                    + "ser menor a " + horariosFijos.size() + ". Da de baja algunos horarios primero.");
+        }
+        DiaSemana diaNuevo;
+        try {
+            diaNuevo = DiaSemana.valueOf(request.diaSemana().trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return; // aplicar() rechaza el dia invalido con su propio mensaje
+        }
+        boolean cambia = diaNuevo != clase.getDiaSemana()
+                || !request.horaInicio().equals(clase.getHoraInicio()) || !request.horaFin().equals(clase.getHoraFin());
+        if (!cambia) return;
+        List<String> conCruce = horariosFijos.stream()
+                .filter(i -> inscripcionRepository.existeCruceHorario(i.getAlumno().getId(), diaNuevo,
+                        request.horaInicio(), request.horaFin(), clase.getId()))
+                .map(i -> i.getAlumno().getNombre())
+                .toList();
+        if (!conCruce.isEmpty()) {
+            throw new IllegalStateException("El nuevo horario se cruza con otro horario fijo de: " + String.join(", ", conCruce)
+                    + ". Ajusta sus horarios antes de cambiar la clase.");
+        }
     }
 
     private void notificarCambiosAFuturasReservas(Clase clase, java.time.LocalTime horaInicioAnterior,
@@ -227,6 +276,11 @@ public class ClaseService {
         for (Reserva r : afectadas) {
             notificacionService.notificarClaseCanceladaPorReserva(r);
         }
+        // Los horarios fijos a esa clase tambien terminan.
+        var inscripciones = inscripcionRepository.findByClaseIdAndActivaTrue(clase.getId());
+        inscripciones.forEach(i -> { i.setActiva(false); i.setCanceladaEn(java.time.LocalDateTime.now()); });
+        inscripcionRepository.saveAll(inscripciones);
+        inscripciones.forEach(notificacionService::notificarHorarioFijoCancelado);
         notificacionService.notificarInstructorClaseCancelada(clase);
     }
 
