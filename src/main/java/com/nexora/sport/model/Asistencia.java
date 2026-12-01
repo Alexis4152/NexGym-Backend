@@ -79,6 +79,11 @@ public class Asistencia {
     @JoinColumn(name = "registrado_por")
     private Usuario registradoPor;
 
+    /** Si la registro un dispositivo de acceso (kiosco) en vez de una persona. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "dispositivo_id")
+    private DispositivoAcceso dispositivo;
+
     @Column(nullable = false, columnDefinition = "boolean not null default false")
     private boolean anulada = false;
 

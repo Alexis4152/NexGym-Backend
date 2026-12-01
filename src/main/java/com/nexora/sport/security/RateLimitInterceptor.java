@@ -43,7 +43,11 @@ public class RateLimitInterceptor implements HandlerInterceptor {
             // Enlace "Mis clases" del alumno (el token es la credencial): cambios acotados.
             Map.entry("POST:" + MIS_CLASES + "/avisos", new LimiteSolicitudes(20, Duration.ofMinutes(15))),
             Map.entry("DELETE:" + MIS_CLASES + "/avisos/{avisoId}", new LimiteSolicitudes(20, Duration.ofMinutes(15))),
-            Map.entry("POST:" + MIS_CLASES + "/reservas/{reservaId}/cancelar", new LimiteSolicitudes(20, Duration.ofMinutes(15)))
+            Map.entry("POST:" + MIS_CLASES + "/reservas/{reservaId}/cancelar", new LimiteSolicitudes(20, Duration.ofMinutes(15))),
+            // Kiosco: el codigo de vinculacion es corto, que no se pueda probar al azar.
+            Map.entry("POST:/api/public/kiosco/vincular", new LimiteSolicitudes(10, Duration.ofMinutes(15))),
+            // Una entrada con fila: holgado, pero acota a quien use el token para consultar QR al azar.
+            Map.entry("POST:/api/public/kiosco/escaneo", new LimiteSolicitudes(120, Duration.ofMinutes(1)))
     );
 
     private final ObjectMapper objectMapper;

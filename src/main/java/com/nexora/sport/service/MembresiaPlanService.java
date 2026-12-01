@@ -31,9 +31,15 @@ public class MembresiaPlanService {
     private final CentroRepository centroRepository;
     private final MembresiaRepository membresiaRepository;
     private final TenantScope tenantScope;
+    private final FileStorageService fileStorageService;
+
+    private static final java.util.Set<String> IMAGEN_TIPOS = java.util.Set.of("image/png", "image/jpeg", "image/webp");
+    private static final long IMAGEN_MAX = 5L * 1024 * 1024; // 5 MB, igual que las fotos de articulos
 
     public MembresiaPlanService(MembresiaPlanRepository membresiaPlanRepository, DisciplinaRepository disciplinaRepository,
-                                 CentroRepository centroRepository, MembresiaRepository membresiaRepository, TenantScope tenantScope) {
+                                 CentroRepository centroRepository, MembresiaRepository membresiaRepository, TenantScope tenantScope,
+                                 FileStorageService fileStorageService) {
+        this.fileStorageService = fileStorageService;
         this.membresiaPlanRepository = membresiaPlanRepository;
         this.disciplinaRepository = disciplinaRepository;
         this.centroRepository = centroRepository;
@@ -139,6 +145,7 @@ public class MembresiaPlanService {
                 request.descuentoMaximoMonto(), request.descuentoMaximoPorcentaje());
         plan.setDescuentoMaximoMonto(request.descuentoMaximoMonto());
         plan.setDescuentoMaximoPorcentaje(request.descuentoMaximoPorcentaje());
+        plan.setRequiereClase(Boolean.TRUE.equals(request.requiereClase()));
 
         Set<Disciplina> disciplinas = new HashSet<>();
         if (!request.accesoCompleto() && request.disciplinaIds() != null) {
@@ -159,6 +166,27 @@ public class MembresiaPlanService {
         }
     }
 
+    /** Pone (o reemplaza) la imagen del plan; la anterior se borra del disco. */
+    @Transactional
+    public MembresiaPlanDto subirImagen(Usuario actor, Long id, org.springframework.web.multipart.MultipartFile file) {
+        MembresiaPlan p = buscarDelCentro(id, tenantScope.scopeId(actor));
+        String anterior = p.getImagenUrl();
+        p.setImagenUrl(fileStorageService.guardar("planes", p.getId(), file, IMAGEN_TIPOS, IMAGEN_MAX));
+        membresiaPlanRepository.save(p);
+        if (anterior != null) fileStorageService.eliminar(anterior);
+        return toDto(p);
+    }
+
+    @Transactional
+    public MembresiaPlanDto quitarImagen(Usuario actor, Long id) {
+        MembresiaPlan p = buscarDelCentro(id, tenantScope.scopeId(actor));
+        String anterior = p.getImagenUrl();
+        p.setImagenUrl(null);
+        membresiaPlanRepository.save(p);
+        if (anterior != null) fileStorageService.eliminar(anterior);
+        return toDto(p);
+    }
+
     public MembresiaPlanDto toDto(MembresiaPlan p) {
         long inscritos = membresiaRepository.countVigentesPorPlan(p.getId());
         Integer cupoDisponible = p.getLimiteAlumnos() != null ? Math.max(0, p.getLimiteAlumnos() - (int) inscritos) : null;
@@ -169,7 +197,8 @@ public class MembresiaPlanService {
                 p.isPermiteAbonos(), p.getMontoMinimoAbono(), p.getLimiteAlumnos(), inscritos, cupoDisponible, p.isActivo(),
                 p.getDisciplinas().stream().map(Disciplina::getId).collect(Collectors.toSet()),
                 p.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet()),
-                p.getDescuentoMaximoMonto(), p.getDescuentoMaximoPorcentaje()
+                p.getDescuentoMaximoMonto(), p.getDescuentoMaximoPorcentaje(),
+                p.getImagenUrl(), p.isRequiereClase()
         );
     }
 }

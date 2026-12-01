@@ -148,19 +148,34 @@ public class CajaRegistradoraService {
         if (repetido) throw new IllegalStateException("Ya existe una caja con ese nombre en esa sucursal");
     }
 
-    /** Personal activo del centro, para "quien retiro/puso el dinero" y "quien reporto el conteo". */
+    /**
+     * Personal activo del centro, para "quien retiro/puso el dinero" y "quien reporto el conteo":
+     * incluye a los dueños que lo tienen como centro adicional y excluye al super admin de la
+     * plataforma (DemoPV#people).
+     */
     @Transactional(readOnly = true)
     public List<CajeroDto> personas(Usuario actor) {
-        List<CajeroDto> lista = new ArrayList<>(usuarioRepository
-                .findByCentroIdAndDeletedAtIsNull(tenantScope.scopeId(actor), PageRequest.of(0, 500)).stream()
-                .filter(Usuario::isActivo)
-                .map(u -> new CajeroDto(u.getId(), u.getNombre()))
+        Long centroId = tenantScope.scopeId(actor);
+        java.util.Map<Long, Usuario> porId = new java.util.LinkedHashMap<>();
+        usuarioRepository.findByCentroIdAndDeletedAtIsNull(centroId, PageRequest.of(0, 500)).stream()
+                .filter(Usuario::isActivo).forEach(u -> porId.put(u.getId(), u));
+        usuarioRepository.activosDelCentroConNivel(centroId, com.nexora.sport.model.NivelJerarquia.SUPERVISOR)
+                .forEach(u -> porId.putIfAbsent(u.getId(), u));
+        List<CajeroDto> lista = new ArrayList<>(porId.values().stream()
+                .filter(u -> !tenantScope.isSuperAdmin(u))
+                .map(this::persona)
                 .sorted((a, b) -> a.nombre().compareToIgnoreCase(b.nombre()))
                 .toList());
         if (lista.stream().noneMatch(p -> p.id().equals(actor.getId()))) {
-            lista.add(0, new CajeroDto(actor.getId(), actor.getNombre()));
+            lista.add(0, persona(actor));
         }
         return lista;
+    }
+
+    private CajeroDto persona(Usuario u) {
+        boolean manejaCaja = tenantScope.isAdminOSuperior(u)
+                || com.nexora.sport.security.PermisoEvaluator.tiene(u, com.nexora.sport.model.Permiso.CAJA_ABRIR);
+        return new CajeroDto(u.getId(), u.getNombre(), manejaCaja);
     }
 
     /** El efectivo esperado de una caja en uso solo lo ve un administrador. */

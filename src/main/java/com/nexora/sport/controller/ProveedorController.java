@@ -36,13 +36,13 @@ public class ProveedorController {
     }
 
     @PutMapping("/{id}")
-    public ApiResponse<ProveedorDto> actualizar(@PathVariable Long id, @Valid @RequestBody ProveedorRequest request) {
-        return ApiResponse.ok("Proveedor actualizado", proveedorService.actualizar(id, request));
+    public ApiResponse<ProveedorDto> actualizar(@AuthenticationPrincipal Usuario actor, @PathVariable Long id, @Valid @RequestBody ProveedorRequest request) {
+        return ApiResponse.ok("Proveedor actualizado", proveedorService.actualizar(actor, id, request));
     }
 
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> desactivar(@PathVariable Long id) {
-        proveedorService.desactivar(id);
+    public ApiResponse<Void> desactivar(@AuthenticationPrincipal Usuario actor, @PathVariable Long id) {
+        proveedorService.desactivar(actor, id);
         return ApiResponse.ok("Proveedor desactivado", null);
     }
 }

@@ -105,7 +105,7 @@ public class ClaseService {
     public List<AlumnoClaseDto> alumnosDeClase(Usuario actor, Long claseId) {
         Long centroId = tenantScope.scopeId(actor);
         Clase clase = buscar(claseId);
-        if (!clase.getCentro().getId().equals(centroId)) throw new ResourceNotFoundException("Clase no encontrada");
+        AlcanceCentro.exigir(clase.getCentro(), centroId, "Clase no encontrada");
         Long instructorId = instructorPropioSiAplica(actor);
         if (instructorId != null && (clase.getInstructor() == null || !clase.getInstructor().getId().equals(instructorId))) {
             throw new ResourceNotFoundException("Clase no encontrada");
@@ -164,8 +164,18 @@ public class ClaseService {
         };
     }
 
-    public Clase buscar(Long id) {
+    private Clase buscar(Long id) {
         return claseRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Clase no encontrada"));
+    }
+
+    /** Clase del centro del actor y de una sucursal que administra (hallazgo C1). */
+    private Clase buscarEnAlcance(Usuario actor, Long id) {
+        Clase clase = buscar(id);
+        AlcanceCentro.exigir(clase.getCentro(), tenantScope.scopeId(actor), "Clase no encontrada");
+        if (clase.getSucursal() != null && !tenantScope.sucursalPermite(actor, clase.getSucursal().getId())) {
+            throw new ResourceNotFoundException("Clase no encontrada");
+        }
+        return clase;
     }
 
     @Transactional
@@ -181,7 +191,7 @@ public class ClaseService {
 
     @Transactional
     public ClaseDto actualizar(Usuario actor, Long id, ClaseRequest request) {
-        Clase clase = buscar(id);
+        Clase clase = buscarEnAlcance(actor, id);
         var horaInicioAnterior = clase.getHoraInicio();
         var horaFinAnterior = clase.getHoraFin();
         var diaAnterior = clase.getDiaSemana();
@@ -261,8 +271,8 @@ public class ClaseService {
     }
 
     @Transactional
-    public void desactivar(Long id) {
-        Clase clase = buscar(id);
+    public void desactivar(Usuario actor, Long id) {
+        Clase clase = buscarEnAlcance(actor, id);
         clase.setActivo(false);
         claseRepository.save(clase);
 
@@ -326,18 +336,26 @@ public class ClaseService {
             throw new IllegalArgumentException("El cupo maximo debe ser mayor a cero");
         }
 
+        Long centroId = tenantScope.scopeId(actor);
         Sucursal sucursal = sucursalRepository.findById(request.sucursalId())
                 .orElseThrow(() -> new ResourceNotFoundException("Sucursal no encontrada"));
+        AlcanceCentro.exigir(sucursal.getCentro(), centroId, "Sucursal no encontrada");
         if (!tenantScope.sucursalPermite(actor, sucursal.getId())) {
             throw new ResourceNotFoundException("Sucursal no encontrada");
         }
         Disciplina disciplina = disciplinaRepository.findById(request.disciplinaId())
                 .orElseThrow(() -> new ResourceNotFoundException("Disciplina no encontrada"));
+        AlcanceCentro.exigir(disciplina.getCentro(), centroId, "Disciplina no encontrada");
+        if (!disciplina.permiteClases()) {
+            throw new IllegalArgumentException(disciplina.getNombre() + " es de acceso libre: no lleva clases. "
+                    + "Si también quieres darle clases, cámbiala a «Acceso libre y clases» en Disciplinas.");
+        }
 
         Lugar lugar = null;
         if (request.lugarId() != null) {
             lugar = lugarRepository.findById(request.lugarId())
                     .orElseThrow(() -> new ResourceNotFoundException("Instalacion no encontrada"));
+            AlcanceCentro.exigir(lugar.getCentro(), centroId, "Instalacion no encontrada");
             if (!lugar.isActivo()) {
                 throw new IllegalArgumentException("La instalacion seleccionada no esta activa");
             }
@@ -372,6 +390,7 @@ public class ClaseService {
             }
             instructor = instructorRepository.findById(request.instructorId())
                     .orElseThrow(() -> new ResourceNotFoundException("Instructor no encontrado"));
+            AlcanceCentro.exigir(instructor.getCentro(), centroId, "Instructor no encontrado");
             boolean disponibleEnSucursal = instructor.getSucursales().isEmpty()
                     || instructor.getSucursales().stream().anyMatch(s -> s.getId().equals(sucursal.getId()));
             if (!disponibleEnSucursal) {
@@ -399,7 +418,7 @@ public class ClaseService {
                 c.getDiaSemana().name(), c.getHoraInicio(), c.getHoraFin(),
                 c.getLugar() != null ? c.getLugar().getId() : null,
                 c.getLugar() != null ? c.getLugar().getNombre() : null,
-                c.getLugar() != null ? c.getLugar().getDireccion() : null,
+                c.getLugar() != null ? c.getLugar().ubicacion() : null,
                 c.getCapacidadMaxima(), c.isActivo()
         );
     }

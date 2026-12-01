@@ -32,14 +32,19 @@ public class VentaService {
     private final SucursalRepository sucursalRepository;
     private final TenantScope tenantScope;
     private final BloqueoFilas bloqueoFilas;
+    private final CancelacionEnCaja cancelacionEnCaja;
+    private final CreditoService creditoService;
 
     public VentaService(VentaRepository ventaRepository, CorteCajaRepository corteRepository,
                          ArticuloInventarioRepository articuloRepository, MovimientoInventarioRepository movimientoInventarioRepository,
                          CentroRepository centroRepository, CajaService cajaService, MailService mailService,
                          TicketPdfService ticketPdfService, EscPosTicketService escPosTicketService,
                          InventarioService inventarioService, UsuarioRepository usuarioRepository,
-                         SucursalRepository sucursalRepository, TenantScope tenantScope, BloqueoFilas bloqueoFilas) {
+                         SucursalRepository sucursalRepository, TenantScope tenantScope, BloqueoFilas bloqueoFilas,
+                         CancelacionEnCaja cancelacionEnCaja, CreditoService creditoService) {
+        this.creditoService = creditoService;
         this.bloqueoFilas = bloqueoFilas;
+        this.cancelacionEnCaja = cancelacionEnCaja;
         this.ventaRepository = ventaRepository;
         this.corteRepository = corteRepository;
         this.articuloRepository = articuloRepository;
@@ -186,6 +191,10 @@ public class VentaService {
             BigDecimal precio = articulo.getPrecioVenta() != null ? articulo.getPrecioVenta() : BigDecimal.ZERO;
             BigDecimal descuentoLinea = ir.descuento() != null ? ir.descuento() : BigDecimal.ZERO;
             BigDecimal bruto = precio.multiply(BigDecimal.valueOf(ir.cantidad()));
+            // venta_items.subtotal es NUMERIC(12,2): el importe de una linea tiene el mismo tope que el cobro.
+            if (bruto.compareTo(new BigDecimal(com.nexora.sport.dto.Limites.DINERO_12_2)) > 0) {
+                throw new IllegalArgumentException("El importe de " + articulo.getNombre() + " pasa del máximo permitido");
+            }
             TopeDescuento.validarAplicacion(actor, articulo.getNombre(), descuentoLinea, bruto, ir.cantidad(),
                     articulo.getDescuentoMaximoMonto(), articulo.getDescuentoMaximoPorcentaje());
             margenDescuento = margenDescuento.add(TopeDescuento.maximoPermitido(bruto, ir.cantidad(),
@@ -233,6 +242,31 @@ public class VentaService {
             venta.setCambio(recibido.subtract(total));
         }
 
+        // Venta a credito (fiado): QR del alumno obligatorio, limite de deuda y lo que deja.
+        Alumno alumnoCredito = null;
+        BigDecimal abonoCredito = BigDecimal.ZERO;
+        MetodoPago metodoAbono = null;
+        if (venta.getMetodoPago() == MetodoPago.CREDITO) {
+            abonoCredito = request.creditoAbono() != null ? request.creditoAbono() : BigDecimal.ZERO;
+            alumnoCredito = creditoService.validarVenta(actor, request.creditoQr(), total, abonoCredito);
+            venta.setAlumnoCredito(alumnoCredito);
+            venta.setCreditoAbono(abonoCredito);
+            venta.setCreditoSaldoAnterior(creditoService.saldo(alumnoCredito.getId()));
+            if (abonoCredito.signum() > 0) {
+                metodoAbono = CreditoService.metodoAbono(request.creditoMetodoAbono() != null ? request.creditoMetodoAbono() : "");
+                venta.setCreditoMetodoAbono(metodoAbono);
+                if (metodoAbono == MetodoPago.EFECTIVO) {
+                    BigDecimal recibido = request.montoRecibido();
+                    if (recibido == null || recibido.compareTo(abonoCredito) < 0) {
+                        throw new IllegalArgumentException("Lo que entrega en efectivo debe cubrir el pago que deja");
+                    }
+                    venta.setMontoRecibido(recibido);
+                    venta.setCambio(recibido.subtract(abonoCredito));
+                }
+            }
+            if (venta.getClienteNombre() == null || venta.getClienteNombre().isBlank()) venta.setClienteNombre(alumnoCredito.getNombre());
+        }
+
         venta = ventaRepository.save(venta);
 
         for (VentaItem item : venta.getItems()) {
@@ -254,7 +288,13 @@ public class VentaService {
             inventarioService.verificarUmbralesStock(articulo, anterior);
         }
 
-        venta.setMovimientoFinanciero(cajaService.registrarIngresoDeVenta(centroId, venta, actor));
+        if (venta.getMetodoPago() == MetodoPago.CREDITO) {
+            // Sin ingreso por la venta: el ingreso es lo que deja ahora y lo que pague despues.
+            creditoService.registrarVenta(venta, alumnoCredito, abonoCredito, metodoAbono, venta.getMontoRecibido(), corte, actor);
+            venta.setCreditoSaldoDespues(creditoService.saldo(alumnoCredito.getId()));
+        } else {
+            venta.setMovimientoFinanciero(cajaService.registrarIngresoDeVenta(centroId, venta, actor));
+        }
         venta = ventaRepository.save(venta);
 
         if ((venta.getTipoTicket() == TipoTicket.DIGITAL || venta.getTipoTicket() == TipoTicket.AMBOS)
@@ -286,6 +326,9 @@ public class VentaService {
         venta.setClienteNombre(apartado.getClienteNombre());
         venta.setClienteEmail(emailEfectivo);
         venta.setMetodoPago(MetodoPago.valueOf(metodoPago));
+        if (venta.getMetodoPago() == MetodoPago.CREDITO) {
+            throw new IllegalArgumentException("Un apartado no se puede completar a crédito");
+        }
         venta.setTipoTicket(TipoTicket.valueOf(tipoTicket));
         venta.setNotas("Generada desde el apartado #" + apartado.getId());
 
@@ -344,6 +387,11 @@ public class VentaService {
         if (venta.getEstado() != EstadoVenta.COMPLETADA) {
             throw new IllegalStateException("Esta venta ya esta cancelada");
         }
+        // Antes de tocar inventario: si la caja no lo permite (turno de otro, efectivo ya
+        // retirado, turno cerrado sin corte abierto para devolver) no se cancela nada.
+        cancelacionEnCaja.aplicar(venta.getCorteCaja(), venta.getMetodoPago(), venta.getTotal(),
+                "Devolución venta #" + venta.getId() + (venta.getClienteNombre() != null ? " · " + venta.getClienteNombre() : ""),
+                actor, venta.getId(), null);
         java.util.Map<Long, ArticuloInventario> bloqueados = bloqueoFilas.bloquearEnOrden(ArticuloInventario.class,
                 venta.getItems().stream().map(i -> i.getArticulo() != null ? i.getArticulo().getId() : null).toList(),
                 "Articulo no encontrado");
@@ -365,6 +413,10 @@ public class VentaService {
             movimientoInventarioRepository.save(mov);
 
             inventarioService.verificarUmbralesStock(articulo, anterior);
+        }
+        if (venta.getMetodoPago() == MetodoPago.CREDITO) {
+            // Se cancela su cargo y lo que se dejo al comprar (ese dinero se regresa).
+            creditoService.cancelarPorVenta(venta, actor);
         }
         venta.setEstado(EstadoVenta.CANCELADA);
         venta.setCanceladaPor(actor);
@@ -389,7 +441,12 @@ public class VentaService {
                 v.getSucursal() != null ? v.getSucursal().getNombre() : null,
                 v.getClienteNombre(), v.getClienteEmail(),
                 v.getSubtotal(), v.getDescuento(), v.getImpuesto(), v.getTotal(), v.getMontoRecibido(), v.getCambio(),
-                v.getMetodoPago().name(), v.getTipoTicket().name(), v.getEstado().name(), v.getNotas(), v.getCreatedAt(), items
+                v.getMetodoPago().name(), v.getTipoTicket().name(), v.getEstado().name(), v.getNotas(), v.getCreatedAt(), items,
+                v.getAlumnoCredito() != null ? v.getAlumnoCredito().getId() : null,
+                v.getAlumnoCredito() != null ? v.getAlumnoCredito().getNombre() : null,
+                v.getCreditoSaldoAnterior(), v.getCreditoAbono(),
+                v.getCreditoMetodoAbono() != null ? v.getCreditoMetodoAbono().name() : null,
+                v.getCreditoSaldoDespues()
         );
     }
 }

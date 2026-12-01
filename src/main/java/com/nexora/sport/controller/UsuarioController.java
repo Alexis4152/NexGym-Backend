@@ -36,7 +36,19 @@ public class UsuarioController {
     @PostMapping
     @PreAuthorize("@sectionAccess.check('USUARIOS') and @permisoAccess.check('USUARIOS_CREAR')")
     public ApiResponse<UsuarioDto> crear(@AuthenticationPrincipal Usuario actor, @Valid @RequestBody UsuarioRequest request) {
-        return ApiResponse.ok("Usuario creado, se envio su contrasena temporal por correo", usuarioService.crear(actor, request));
+        UsuarioService.UsuarioCreado creado = usuarioService.crear(actor, request);
+        String mensaje = creado.accesoEnviado()
+                ? "Usuario creado, se envio su contrasena temporal por correo"
+                : "Usuario creado, pero no se pudo enviar el correo con su acceso. Revisa «Correo del sistema» y usa «Reenviar acceso».";
+        return ApiResponse.ok(mensaje, creado.usuario());
+    }
+
+    /** Hallazgo B21: nueva contrasena temporal por correo, mientras el usuario no active su cuenta. */
+    @PostMapping("/{id}/reenviar-acceso")
+    @PreAuthorize("@sectionAccess.check('USUARIOS') and @permisoAccess.check('USUARIOS_EDITAR')")
+    public ApiResponse<Void> reenviarAcceso(@AuthenticationPrincipal Usuario actor, @PathVariable Long id) {
+        usuarioService.reenviarAcceso(actor, id);
+        return ApiResponse.ok("Se envio una nueva contrasena temporal por correo", null);
     }
 
     @PutMapping("/{id}")

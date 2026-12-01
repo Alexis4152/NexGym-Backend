@@ -9,6 +9,7 @@ RUN mvn -B -q -DskipTests package && cp target/*.jar app.jar
 # ---- Runtime ----
 FROM eclipse-temurin:17-jre
 ENV TZ=America/Mexico_City \
+    APP_ENV=prod \
     JAVA_OPTS="-XX:MaxRAMPercentage=75 -Djava.awt.headless=true" \
     PORT=8081 \
     APP_UPLOADS_DIR=/app/uploads \

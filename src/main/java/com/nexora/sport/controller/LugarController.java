@@ -47,14 +47,14 @@ public class LugarController {
 
     @PutMapping("/{id}")
     @PreAuthorize("@sectionAccess.check('CLASES') and @permisoAccess.check('INSTALACIONES_ADMINISTRAR')")
-    public ApiResponse<LugarDto> actualizar(@PathVariable Long id, @Valid @RequestBody LugarRequest request) {
-        return ApiResponse.ok("Lugar actualizado", lugarService.actualizar(id, request));
+    public ApiResponse<LugarDto> actualizar(@AuthenticationPrincipal Usuario actor, @PathVariable Long id, @Valid @RequestBody LugarRequest request) {
+        return ApiResponse.ok("Lugar actualizado", lugarService.actualizar(actor, id, request));
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("@sectionAccess.check('CLASES') and @permisoAccess.check('INSTALACIONES_ADMINISTRAR')")
-    public ApiResponse<Void> desactivar(@PathVariable Long id) {
-        lugarService.desactivar(id);
+    public ApiResponse<Void> desactivar(@AuthenticationPrincipal Usuario actor, @PathVariable Long id) {
+        lugarService.desactivar(actor, id);
         return ApiResponse.ok("Lugar desactivado", null);
     }
 }

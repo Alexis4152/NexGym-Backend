@@ -23,7 +23,14 @@ public enum TipoMovimientoEfectivo {
     /** Prestamo a otra caja (salida de esta). */
     PRESTAMO_SALIDA(true),
     /** Prestamo recibido de otra caja (entrada a esta). */
-    PRESTAMO_ENTRADA(false);
+    PRESTAMO_ENTRADA(false),
+    /**
+     * Efectivo devuelto al cliente al cancelar una venta o un pago de membresia de un turno ya
+     * cerrado: sale de la caja de quien lo devuelve. Solo lo crea esa cancelacion, nunca se
+     * captura a mano. (Se agrego despues de crear la tabla: MovimientoEfectivoChecksMigration
+     * actualiza el CHECK.)
+     */
+    DEVOLUCION(true);
 
     private final boolean salida;
 

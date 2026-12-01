@@ -22,5 +22,11 @@ public record MovimientoEfectivoDto(
         boolean registradoDespues,
         BigDecimal restanteEsperado,
         BigDecimal restanteContado,
-        Long movimientoFinancieroId
+        Long movimientoFinancieroId,
+        /** En OTRO, el destino escrito a mano. */
+        String destinoOtro,
+        /** DEVOLUCION: la venta o el pago de membresia devuelto. */
+        Long ventaId,
+        Long pagoMembresiaId,
+        Long registradoPorId
 ) {}

@@ -14,6 +14,16 @@ public interface PagoMembresiaRepository extends JpaRepository<PagoMembresia, Lo
 
     List<PagoMembresia> findByMembresiaIdOrderByFechaDescCreatedAtDesc(Long membresiaId);
 
+    List<PagoMembresia> findByCorteCajaIdAndEstadoOrderByCanceladoEnAsc(Long corteCajaId, EstadoPago estado);
+
+    /** Pagos con tarjeta/transferencia de OTROS turnos que el cajero cancelo durante su turno (informativo en su corte). */
+    @Query("select p from PagoMembresia p where p.estado = com.nexora.sport.model.EstadoPago.CANCELADO and p.canceladoPor.id = :usuarioId " +
+           "and p.canceladoEn >= :desde and p.canceladoEn <= :hasta and (p.corteCaja is null or p.corteCaja.id <> :corteId) " +
+           "and p.metodoPago <> com.nexora.sport.model.MetodoPago.EFECTIVO order by p.canceladoEn")
+    List<PagoMembresia> canceladosNoEfectivoEnTurno(@Param("usuarioId") Long usuarioId, @Param("corteId") Long corteId,
+                                                    @Param("desde") java.time.LocalDateTime desde,
+                                                    @Param("hasta") java.time.LocalDateTime hasta);
+
     @Query("select coalesce(sum(p.monto), 0) from PagoMembresia p " +
            "where p.membresia.id = :membresiaId and p.estado = com.nexora.sport.model.EstadoPago.VALIDO")
     BigDecimal sumValidoByMembresiaId(@Param("membresiaId") Long membresiaId);

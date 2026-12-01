@@ -145,7 +145,16 @@ public class InventarioService {
 
     @Transactional(readOnly = true)
     public ArticuloInventarioDto buscarPorCodigoBarras(Usuario actor, String codigoBarras) {
-        return articuloRepository.findByCentroIdAndCodigoBarras(tenantScope.scopeId(actor), codigoBarras)
+        return buscarPorCodigoBarras(actor, codigoBarras, null);
+    }
+
+    /** Con sucursalId (el POS, la sucursal de su caja) busca el articulo de esa sucursal. */
+    public ArticuloInventarioDto buscarPorCodigoBarras(Usuario actor, String codigoBarras, Long sucursalId) {
+        Long centroId = tenantScope.scopeId(actor);
+        java.util.Optional<ArticuloInventario> encontrado = sucursalId != null
+                ? articuloRepository.findFirstByCentroIdAndSucursalIdAndCodigoBarras(centroId, sucursalId, codigoBarras)
+                : articuloRepository.findByCentroIdAndCodigoBarras(centroId, codigoBarras);
+        return encontrado
                 .filter(a -> tenantScope.sucursalPermite(actor, a.getSucursal().getId()))
                 .map(this::toDto).orElse(null);
     }

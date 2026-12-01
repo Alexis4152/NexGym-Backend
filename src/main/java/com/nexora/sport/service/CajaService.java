@@ -196,7 +196,8 @@ public class CajaService {
         m.setFecha(LocalDate.now());
         m.setRegistradoPor(actor);
         m.setSucursal(sucursal);
-        if (comprobanteUrl != null && !comprobanteUrl.isBlank()) {
+        comprobanteUrl = RutaComprobante.normalizar(comprobanteUrl);
+        if (comprobanteUrl != null) {
             m.setComprobanteUrl(comprobanteUrl);
             m.setEstadoAprobacion(EstadoAprobacion.APROBADO);
             m.setResueltoPor(actor);
@@ -358,6 +359,27 @@ public class CajaService {
         // Venta#sucursal, snapshot tomado al crearla) -- no se vuelve a resolver aparte,
         // para que ambos registros coincidan siempre.
         m.setSucursal(venta.getSucursal());
+        return movimientoRepository.save(m);
+    }
+
+    /**
+     * Ingreso por un abono de credito (fiado): la venta a credito no genera ingreso, lo que se va
+     * cobrando si (ver CreditoService). Misma categoria que una venta de producto.
+     */
+    public MovimientoFinanciero registrarIngresoAbonoCredito(Long centroId, BigDecimal monto, MetodoPago metodo, String descripcion,
+                                                            Usuario registradoPor, Sucursal sucursal, Alumno alumno) {
+        CategoriaMovimiento categoria = categoriaRepository.findByCentroIdAndNombreAndTipo(centroId, "Venta de producto", TipoMovimiento.INGRESO)
+                .orElseThrow(() -> new ResourceNotFoundException("Categoria 'Venta de producto' no configurada"));
+        MovimientoFinanciero m = new MovimientoFinanciero();
+        m.setCentro(centroRepository.getReferenceById(centroId));
+        m.setCategoria(categoria);
+        m.setTipo(TipoMovimiento.INGRESO);
+        m.setMonto(monto);
+        m.setMetodoPago(metodo);
+        m.setDescripcion(descripcion);
+        m.setRegistradoPor(registradoPor);
+        m.setSucursal(sucursal);
+        m.setAlumno(alumno);
         return movimientoRepository.save(m);
     }
 

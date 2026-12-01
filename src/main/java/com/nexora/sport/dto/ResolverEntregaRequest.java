@@ -20,5 +20,6 @@ public record ResolverEntregaRequest(
         @Digits(integer = 10, fraction = 2, message = "Máximo 2 decimales") BigDecimal monto,
         LocalDateTime ocurridoEn,
         Long personaId,
-        String destino
+        String destino,
+        @Size(max = 100, message = "El destino no puede tener más de 100 caracteres") String destinoOtro
 ) {}

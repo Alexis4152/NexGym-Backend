@@ -25,11 +25,49 @@ public class CentroController {
     private final CentroService centroService;
     private final ApartadoPdfService apartadoPdfService;
     private final TenantScope tenantScope;
+    private final com.nexora.sport.repository.SucursalRepository sucursalRepository;
 
-    public CentroController(CentroService centroService, ApartadoPdfService apartadoPdfService, TenantScope tenantScope) {
+    public CentroController(CentroService centroService, ApartadoPdfService apartadoPdfService, TenantScope tenantScope,
+                            com.nexora.sport.repository.SucursalRepository sucursalRepository) {
         this.centroService = centroService;
         this.apartadoPdfService = apartadoPdfService;
         this.tenantScope = tenantScope;
+        this.sucursalRepository = sucursalRepository;
+    }
+
+    /** Lo que muestra el menu lateral: el centro en el que se trabaja, su logo y la sucursal activa. */
+    public record CentroActualDto(Long id, String nombre, String logoUrl, Long sucursalId, String sucursalNombre,
+                                  boolean creditosActivo, java.math.BigDecimal creditoLimiteAlumno) {}
+
+    /**
+     * Centro en el que trabaja el actor ahora (el suyo, o el que eligio actuar un SUPER_ADMIN o
+     * un dueño multi-centro) con su logo, mas su sucursal activa si tiene una. Cualquier usuario
+     * autenticado: solo devuelve SU centro, nunca uno ajeno.
+     */
+    @GetMapping("/actual")
+    public ApiResponse<CentroActualDto> actual(@AuthenticationPrincipal Usuario actor) {
+        Long centroId;
+        try {
+            centroId = tenantScope.scopeId(actor);
+        } catch (IllegalStateException e) {
+            return ApiResponse.ok(null); // SUPER_ADMIN sin centro elegido
+        }
+        CentroDto c = centroService.obtener(centroId);
+        Long sucursalId = null;
+        String sucursalNombre = null;
+        try {
+            sucursalId = tenantScope.sucursalActivaId(actor);
+        } catch (IllegalStateException e) {
+            // sin sucursal asignada o por elegir: el menu no la muestra
+        }
+        if (sucursalId != null) {
+            sucursalNombre = sucursalRepository.findById(sucursalId)
+                    .filter(s -> s.getCentro() != null && s.getCentro().getId().equals(centroId))
+                    .map(com.nexora.sport.model.Sucursal::getNombre).orElse(null);
+            if (sucursalNombre == null) sucursalId = null;
+        }
+        return ApiResponse.ok(new CentroActualDto(c.id(), c.nombre(), c.logoUrl(), sucursalId, sucursalNombre,
+                c.creditosActivo(), c.creditoLimiteAlumno()));
     }
 
     @GetMapping

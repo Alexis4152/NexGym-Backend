@@ -13,5 +13,9 @@ public record DisciplinaRequest(
         @Size(max = 9) String color,
         @NotNull String modalidad,
         Integer limiteAlumnos,
-        boolean requiereInstalacion
+        boolean requiereInstalacion,
+        /** Acceso libre: null/true = 24 horas; false = de apertura a cierre. */
+        Boolean accesoLibre24h,
+        java.time.LocalTime accesoLibreApertura,
+        java.time.LocalTime accesoLibreCierre
 ) {}

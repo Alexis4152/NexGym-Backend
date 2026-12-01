@@ -51,6 +51,20 @@ public class MembresiaPlanController {
         return ApiResponse.ok("Plan actualizado", membresiaPlanService.actualizar(actor, id, request));
     }
 
+    /** Imagen opcional del plan (PNG, JPG o WEBP, max. 5 MB). */
+    @PostMapping(value = "/{id}/imagen", consumes = "multipart/form-data")
+    @PreAuthorize("@sectionAccess.check('MEMBRESIAS') and @permisoAccess.check('MEMBRESIAS_PLANES_ADMINISTRAR')")
+    public ApiResponse<MembresiaPlanDto> subirImagen(@AuthenticationPrincipal Usuario actor, @PathVariable Long id,
+                                                      @RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
+        return ApiResponse.ok("Imagen guardada", membresiaPlanService.subirImagen(actor, id, file));
+    }
+
+    @DeleteMapping("/{id}/imagen")
+    @PreAuthorize("@sectionAccess.check('MEMBRESIAS') and @permisoAccess.check('MEMBRESIAS_PLANES_ADMINISTRAR')")
+    public ApiResponse<MembresiaPlanDto> quitarImagen(@AuthenticationPrincipal Usuario actor, @PathVariable Long id) {
+        return ApiResponse.ok("Imagen quitada", membresiaPlanService.quitarImagen(actor, id));
+    }
+
     @DeleteMapping("/{id}")
     @PreAuthorize("@sectionAccess.check('MEMBRESIAS') and @permisoAccess.check('MEMBRESIAS_PLANES_ADMINISTRAR')")
     public ApiResponse<Void> desactivar(@AuthenticationPrincipal Usuario actor, @PathVariable Long id) {

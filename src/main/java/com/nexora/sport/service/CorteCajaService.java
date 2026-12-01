@@ -56,13 +56,18 @@ public class CorteCajaService {
     private final BloqueoFilas bloqueoFilas;
     private final FaltanteRepository faltanteRepository;
     private final CierreDiaCajaService cierreDiaService;
+    private final VentaRepository ventaRepository;
+    private final PagoMembresiaRepository pagoMembresiaRepository;
 
     public CorteCajaService(CorteCajaRepository corteRepository, CajaRegistradoraRepository cajaRepository,
                             MovimientoEfectivoRepository movimientoRepository, CentroRepository centroRepository,
                             UsuarioRepository usuarioRepository, CalculadoraCorte calculadora,
                             MovimientoEfectivoService movimientoService, TenantScope tenantScope,
                             BloqueoFilas bloqueoFilas, FaltanteRepository faltanteRepository,
-                            CierreDiaCajaService cierreDiaService) {
+                            CierreDiaCajaService cierreDiaService, VentaRepository ventaRepository,
+                            PagoMembresiaRepository pagoMembresiaRepository) {
+        this.ventaRepository = ventaRepository;
+        this.pagoMembresiaRepository = pagoMembresiaRepository;
         this.bloqueoFilas = bloqueoFilas;
         this.faltanteRepository = faltanteRepository;
         this.cierreDiaService = cierreDiaService;
@@ -264,6 +269,75 @@ public class CorteCajaService {
     public List<MovimientoEfectivoDto> movimientos(Usuario actor, Long id) {
         buscarEnAlcance(actor, id);
         return movimientoRepository.findByCorteCajaIdOrderByCreatedAtAsc(id).stream().map(movimientoService::toDto).toList();
+    }
+
+    /**
+     * Ventas y pagos de membresia cancelados del turno, con quien los cancelo (DemoPV#cancelledSales
+     * y #nonCashRefunds): los cobrados en este corte, y los de tarjeta o transferencia de otros
+     * turnos que su cajero cancelo mientras estaba abierto. Lo cancelado en efectivo de otros
+     * turnos no va aqui: es una DEVOLUCION en los movimientos.
+     */
+    @Transactional(readOnly = true)
+    public List<CancelacionCorteDto> cancelaciones(Usuario actor, Long id) {
+        CorteCaja corte = buscarEnAlcance(actor, id);
+        Long cajeroId = corte.getUsuario().getId();
+        List<CancelacionCorteDto> lista = new java.util.ArrayList<>();
+        for (Venta v : ventaRepository.findByCorteCajaId(id)) {
+            if (v.getEstado() == EstadoVenta.CANCELADA) lista.add(cancelacionDeVenta(v, cajeroId, false));
+        }
+        for (PagoMembresia p : pagoMembresiaRepository.findByCorteCajaIdAndEstadoOrderByCanceladoEnAsc(id, EstadoPago.CANCELADO)) {
+            lista.add(cancelacionDePago(p, cajeroId, false));
+        }
+        LocalDateTime hasta = corte.getCerradoEn() != null ? corte.getCerradoEn() : LocalDateTime.now();
+        // Solo las de turnos que ya estaban cerrados al cancelar: si seguia abierto, el cobro
+        // simplemente dejo de contar en ESE turno y ahi aparece.
+        for (Venta v : ventaRepository.canceladasNoEfectivoEnTurno(cajeroId, id, corte.getAbiertoEn(), hasta)) {
+            if (CorteCaja.cerradoAntesDe(v.getCorteCaja(), v.getCanceladaEn())) lista.add(cancelacionDeVenta(v, cajeroId, true));
+        }
+        for (PagoMembresia p : pagoMembresiaRepository.canceladosNoEfectivoEnTurno(cajeroId, id, corte.getAbiertoEn(), hasta)) {
+            if (CorteCaja.cerradoAntesDe(p.getCorteCaja(), p.getCanceladoEn())) lista.add(cancelacionDePago(p, cajeroId, true));
+        }
+        lista.sort(java.util.Comparator.comparing(CancelacionCorteDto::canceladaEn,
+                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
+        return lista;
+    }
+
+    /**
+     * Productos de una venta cancelada que aparece en este corte: cobrada en el, devuelta desde el
+     * (DEVOLUCION) o informada en el (tarjeta/transferencia de otro turno). Si no, no se muestra.
+     */
+    @Transactional(readOnly = true)
+    public List<ProductoCancelacionDto> productosCancelados(Usuario actor, Long corteId, Long ventaId) {
+        CorteCaja corte = buscarEnAlcance(actor, corteId);
+        Venta v = ventaRepository.findById(ventaId).orElseThrow(() -> new ResourceNotFoundException("Venta no encontrada"));
+        boolean ligada = (v.getCorteCaja() != null && v.getCorteCaja().getId().equals(corteId))
+                || movimientoRepository.findByCorteCajaIdOrderByCreatedAtAsc(corteId).stream().anyMatch(m -> ventaId.equals(m.getVentaId()))
+                || cancelaciones(actor, corteId).stream().anyMatch(c -> "VENTA".equals(c.tipo()) && c.id().equals(ventaId));
+        if (!ligada || !v.getCentro().getId().equals(corte.getCentro().getId())) {
+            throw new ResourceNotFoundException("Venta no encontrada");
+        }
+        return v.getItems().stream()
+                .map(i -> new ProductoCancelacionDto(i.getArticuloNombre(), i.getCantidad(), i.getPrecioUnitario(), i.getSubtotal()))
+                .toList();
+    }
+
+    private static CancelacionCorteDto cancelacionDeVenta(Venta v, Long cajeroId, boolean deOtroTurno) {
+        Usuario por = v.getCanceladaPor();
+        String cliente = v.getClienteNombre() != null && !v.getClienteNombre().isBlank() ? " · " + v.getClienteNombre() : "";
+        return new CancelacionCorteDto("VENTA", v.getId(), "Venta #" + v.getId() + cliente, v.getTotal(), v.getMetodoPago().name(),
+                v.getCreatedAt(), v.getCanceladaEn(), por != null ? por.getNombre() : null,
+                por != null && !por.getId().equals(cajeroId), deOtroTurno,
+                v.getCorteCaja() != null ? v.getCorteCaja().getId() : null);
+    }
+
+    private static CancelacionCorteDto cancelacionDePago(PagoMembresia p, Long cajeroId, boolean deOtroTurno) {
+        Usuario por = p.getCanceladoPor();
+        Membresia m = p.getMembresia();
+        String plan = m.getPlanNombreSnapshot() != null ? " · " + m.getPlanNombreSnapshot() : "";
+        return new CancelacionCorteDto("MEMBRESIA", p.getId(), "Membresía de " + m.getAlumno().getNombre() + plan, p.getMonto(),
+                p.getMetodoPago().name(), p.getCreatedAt(), p.getCanceladoEn(), por != null ? por.getNombre() : null,
+                por != null && !por.getId().equals(cajeroId), deOtroTurno,
+                p.getCorteCaja() != null ? p.getCorteCaja().getId() : null);
     }
 
     @Transactional(readOnly = true)
@@ -516,7 +590,6 @@ public class CorteCajaService {
             case RETIRO_NO_REGISTRADO -> {
                 if (diferencia.signum() >= 0) throw new IllegalStateException("En esta entrega no falto dinero");
                 if (req.monto() == null || req.monto().signum() <= 0) throw new IllegalStateException("Captura el monto retirado");
-                if (req.destino() == null || req.destino().isBlank()) throw new IllegalStateException("Indica el destino del dinero");
                 MovimientoEfectivo m = new MovimientoEfectivo();
                 m.setCentro(corte.getCentro());
                 m.setCajaRegistradora(corte.getCajaRegistradora());
@@ -526,11 +599,7 @@ public class CorteCajaService {
                 m.setConcepto("Retiro registrado después");
                 m.setPersona(req.personaId() != null
                         ? movimientoService.buscarPersona(req.personaId(), corte.getCentro().getId(), actor) : actorRef);
-                try {
-                    m.setDestino(DestinoRetiro.valueOf(req.destino()));
-                } catch (Exception e) {
-                    throw new IllegalArgumentException("Destino no valido");
-                }
+                movimientoService.aplicarDestino(m, req.destino(), req.destinoOtro());
                 m.setRegistradoPor(actorRef);
                 m.setOcurridoEn(req.ocurridoEn() != null ? req.ocurridoEn() : LocalDateTime.now());
                 m.setRegistradoDespues(true);
@@ -626,6 +695,11 @@ public class CorteCajaService {
         corte.setTotalRetiros(r.totalRetiros());
         corte.setTotalReembolsos(r.totalReembolsos());
         corte.setTotalPrestamosSalida(r.totalPrestamosSalida());
+        corte.setTotalDevoluciones(r.totalDevoluciones());
+        corte.setVentasCredito(r.ventasCredito());
+        corte.setAbonosCreditoEfectivo(r.abonosCreditoEfectivo());
+        corte.setAbonosCreditoTarjeta(r.abonosCreditoTarjeta());
+        corte.setAbonosCreditoTransferencia(r.abonosCreditoTransferencia());
         corte.setMontoFinal(esperado);
         corte.setMontoContado(contado);
         corte.setDiferenciaEfectivo(contado != null ? contado.subtract(esperado) : null);
@@ -691,7 +765,7 @@ public class CorteCajaService {
                 c.getDiferenciaEntrega(),
                 c.getMembresiasEfectivo(), c.getMembresiasTarjeta(), c.getMembresiasTransferencia(), c.getMembresiasOtro(),
                 c.getPagosMembresia(), c.getTotalEntradas(), c.getTotalRetiros(), c.getTotalReembolsos(),
-                c.getTotalPrestamosSalida(),
+                c.getTotalPrestamosSalida(), c.getTotalDevoluciones(),
                 c.getMontoContado(), c.getDiferenciaEfectivo(),
                 c.getMetodoConteo() != null ? c.getMetodoConteo().name() : null,
                 c.getContadoPor() != null ? c.getContadoPor().getNombre() : null,
@@ -704,7 +778,10 @@ public class CorteCajaService {
                 c.getResolucionArqueo() != null ? c.getResolucionArqueo().name() : null,
                 c.getArqueoResueltoPor() != null ? c.getArqueoResueltoPor().getNombre() : null,
                 c.getArqueoResueltoEn(), c.getNotaResolucionArqueo(),
-                c.getDiferenciaEfectivaArqueo()
+                c.getDiferenciaEfectivaArqueo(),
+                caja != null && caja.getSucursal() != null ? caja.getSucursal().getId()
+                        : c.getUsuario().getSucursal() != null ? c.getUsuario().getSucursal().getId() : null,
+                c.getVentasCredito(), c.getAbonosCreditoEfectivo(), c.getAbonosCreditoTarjeta(), c.getAbonosCreditoTransferencia()
         );
     }
 }

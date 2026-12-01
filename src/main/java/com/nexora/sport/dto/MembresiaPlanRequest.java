@@ -24,5 +24,7 @@ public record MembresiaPlanRequest(
         Set<Long> disciplinaIds,
         /** Topes de descuento (ver TopeDescuento). Solo quien tiene DESCUENTOS_CONFIGURAR puede cambiarlos. */
         @PositiveOrZero @DecimalMax(value = Limites.DINERO_10_2, message = Limites.MSG_DINERO_10_2) @Digits(integer = Limites.DINERO_10_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal descuentoMaximoMonto,
-        @DecimalMin(value = "0", message = Limites.MSG_PORCENTAJE) @DecimalMax(value = Limites.PORCENTAJE_MAX, message = Limites.MSG_PORCENTAJE) BigDecimal descuentoMaximoPorcentaje
+        @DecimalMin(value = "0", message = Limites.MSG_PORCENTAJE) @DecimalMax(value = Limites.PORCENTAJE_MAX, message = Limites.MSG_PORCENTAJE) BigDecimal descuentoMaximoPorcentaje,
+        /** Ver MembresiaPlan#requiereClase (null = false). */
+        Boolean requiereClase
 ) {}

@@ -51,7 +51,11 @@ public enum Permiso {
 
     CONFIGURACION_VER, CONFIGURACION_EDITAR,
 
-    NOTIFICACIONES_CONFIGURAR;
+    NOTIFICACIONES_CONFIGURAR,
+
+    /** Creditos (fiado), solo si el centro tiene el modulo activo: VER = entrar a "Creditos" y
+     * ver las cuentas; OTORGAR = vender a credito en el POS; COBRAR = registrar abonos. */
+    CREDITOS_VER, CREDITOS_OTORGAR, CREDITOS_COBRAR;
 
     /** Permisos que solo un nivel Dueño (o la plataforma) puede dar o quitar, a un rol o a una persona. */
     public boolean otorgaSoloElDueno() {

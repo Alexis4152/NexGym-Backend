@@ -19,8 +19,10 @@ import java.util.Set;
 /**
  * Movimientos de efectivo del cajon que no son ventas ni pagos de membresia (homologado con
  * DemoPV#CashMovementService): dentro de un corte abierto (gasto, retiro, fondo, prestamo entre
- * cajas, aporte -- que genera un Reembolso -- y pago de reembolso) o con la caja cerrada (solo
- * retiro o fondo, solo administradores). Los pagos de faltante entran por FaltanteService.
+ * cajas, aporte -- que genera un Reembolso -- y pago de reembolso) o con la caja cerrada (retiro,
+ * fondo o gasto; un cajero, al recibir la caja, solo gasto o retiro). Los pagos de faltante
+ * entran por FaltanteService; las devoluciones, al cancelar una venta o un pago de un turno ya
+ * cerrado (CancelacionEnCaja).
  *
  * Regla central: una salida nunca puede sacar mas efectivo del que hay. Dentro de un corte, el
  * disponible es su efectivo esperado (CalculadoraCorte); con la caja cerrada, su entrega
@@ -44,12 +46,17 @@ public class MovimientoEfectivoService {
     private final TenantScope tenantScope;
     private final BloqueoFilas bloqueoFilas;
     private final ReembolsoRepository reembolsoRepository;
+    private final MailService mailService;
+    private final DestinatariosReporteCajaService destinatariosService;
 
     public MovimientoEfectivoService(CorteCajaRepository corteRepository, CajaRegistradoraRepository cajaRepository,
                                      MovimientoEfectivoRepository movimientoRepository, UsuarioRepository usuarioRepository,
                                      CalculadoraCorte calculadora, CajaService cajaService,
                                      FileStorageService fileStorageService, TenantScope tenantScope,
-                                     BloqueoFilas bloqueoFilas, ReembolsoRepository reembolsoRepository) {
+                                     BloqueoFilas bloqueoFilas, ReembolsoRepository reembolsoRepository,
+                                     MailService mailService, DestinatariosReporteCajaService destinatariosService) {
+        this.mailService = mailService;
+        this.destinatariosService = destinatariosService;
         this.bloqueoFilas = bloqueoFilas;
         this.reembolsoRepository = reembolsoRepository;
         this.corteRepository = corteRepository;
@@ -79,6 +86,9 @@ public class MovimientoEfectivoService {
         boolean ciego = corte.getCentro().isConteoCiego() && !admin;
         switch (tipo) {
             case PAGO_FALTANTE -> throw new IllegalStateException("Los pagos de faltantes se registran desde la pestaña Faltantes");
+            // Una devolucion siempre va ligada a la venta o al pago que se cancela (ver
+            // registrarDevolucion): capturarla a mano seria sacar efectivo sin nada detras.
+            case DEVOLUCION -> throw new IllegalStateException("Las devoluciones se registran al cancelar la venta o el pago");
             case REEMBOLSO -> {
                 if (req.reembolsoId() == null) throw new IllegalStateException("Elige el reembolso a pagar");
                 return pagarReembolso(corte, req.reembolsoId(), req.comprobanteUrl(), actor, ciego);
@@ -120,6 +130,30 @@ public class MovimientoEfectivoService {
         return m;
     }
 
+    /**
+     * Salida de efectivo por cancelar una venta o un pago de membresia de un turno ya cerrado: el
+     * dinero sale fisicamente de la caja de quien lo devuelve, asi que baja SU efectivo esperado
+     * -- nunca el del corte (ya cerrado) donde se cobro. (DemoPV#registerRefund.)
+     *
+     * @param corte corte abierto de quien devuelve (ya bloqueado o recien leido)
+     * @throws IllegalStateException si la caja no tiene ese efectivo
+     */
+    @Transactional
+    public MovimientoEfectivo registrarDevolucion(CorteCaja corte, BigDecimal monto, String concepto, Usuario actor,
+                                                  Long ventaId, Long pagoMembresiaId) {
+        if (monto == null || monto.signum() <= 0) throw new IllegalStateException("La devolución en efectivo debe ser mayor a cero");
+        CorteCaja bloqueado = bloqueoFilas.bloquear(CorteCaja.class, corte.getId(), "Corte de caja no encontrado");
+        if (bloqueado.getEstado() != EstadoCorteCaja.ABIERTO) throw new IllegalStateException("Tu corte ya está cerrado");
+        boolean ciego = bloqueado.getCentro().isConteoCiego() && !esAdminDelCorte(bloqueado, actor);
+        asegurarDisponible(calculadora.efectivoEsperado(bloqueado), monto, ciego);
+        MovimientoEfectivo m = nuevo(bloqueado.getCentro(), bloqueado.getCajaRegistradora(), TipoMovimientoEfectivo.DEVOLUCION, monto, actor);
+        m.setCorteCaja(bloqueado);
+        m.setConcepto(truncar(concepto, 150));
+        m.setVentaId(ventaId);
+        m.setPagoMembresiaId(pagoMembresiaId);
+        return movimientoRepository.save(m);
+    }
+
     /** Paga un reembolso pendiente con efectivo de la caja de un corte abierto (ReembolsoService, origen CORTE). */
     @Transactional
     public MovimientoEfectivo pagarReembolsoDesdeCorte(Long corteId, Long reembolsoId, String comprobanteUrl, Usuario actor) {
@@ -145,7 +179,7 @@ public class MovimientoEfectivoService {
         m.setPersona(r.getPersona());
         String origen = r.getCorteOrigen() != null ? " (corte #" + r.getCorteOrigen().getId() + ")" : "";
         m.setConcepto(truncar("Reembolso a " + r.getPersona().getNombre() + origen, 150));
-        m.setComprobanteUrl(blankToNull(comprobanteUrl));
+        m.setComprobanteUrl(RutaComprobante.normalizar(comprobanteUrl));
         m.setReembolsoId(r.getId());
         m = movimientoRepository.save(m);
 
@@ -159,38 +193,61 @@ public class MovimientoEfectivoService {
     }
 
     /**
-     * Retiro o entrada de efectivo con la caja cerrada (entre turnos), solo administradores.
-     * Ajusta la entrega pendiente de la caja; si el admin cuenta lo que queda (restanteContado),
-     * la entrega pasa a ser lo que conto, verificada por el.
+     * Movimiento de efectivo con la caja cerrada (entre turnos). Ajusta la entrega pendiente de la
+     * caja; si el admin cuenta lo que queda (restanteContado), la entrega pasa a ser lo que conto,
+     * verificada por el.
+     *
+     * Un administrador puede retirar, agregar efectivo o registrar un gasto. Un cajero (con
+     * permiso de abrir caja) solo gastos y retiros, al recibir la caja: lo que quedo del dia
+     * anterior y ya no esta. De esos se avisa por correo a los destinatarios del reporte de fin
+     * de dia (DemoPV#registerOnClosedRegister).
      */
     @Transactional
     public MovimientoEfectivo registrarConCajaCerrada(Long cajaId, MovimientoEfectivoRequest req, Usuario actor) {
         CajaRegistradora caja = java.util.Optional.of(bloqueoFilas.bloquear(CajaRegistradora.class, cajaId, "Caja no encontrada"))
                 .filter(c -> c.getCentro().getId().equals(tenantScope.scopeId(actor)))
                 .orElseThrow(() -> new ResourceNotFoundException("Caja no encontrada"));
-        if (!esAdminDeCaja(caja, actor)) {
-            throw new IllegalStateException("Solo un administrador puede mover efectivo con la caja cerrada");
+        boolean admin = esAdminDeCaja(caja, actor);
+        TipoMovimientoEfectivo tipo = parseTipo(req.tipo());
+        if (!admin) {
+            boolean puedeRecibir = com.nexora.sport.security.PermisoEvaluator.tiene(actor, Permiso.CAJA_ABRIR)
+                    && (caja.getSucursal() == null || tenantScope.sucursalPermite(actor, caja.getSucursal().getId()));
+            if (!puedeRecibir) throw new ResourceNotFoundException("Caja no encontrada");
+            if (tipo != TipoMovimientoEfectivo.RETIRO && tipo != TipoMovimientoEfectivo.GASTO) {
+                throw new IllegalStateException("Con la caja cerrada, un cajero solo puede registrar gastos y retiros");
+            }
+            if (CierreDiaCajaService.estaCerradaPorDia(caja)) {
+                throw new IllegalStateException("La caja " + caja.getNombre() + " ya hizo su corte de fin de día");
+            }
         }
         if (corteRepository.findFirstByCajaRegistradoraIdAndEstado(caja.getId(), EstadoCorteCaja.ABIERTO).isPresent()) {
             throw new IllegalStateException("La caja esta en uso: registra el movimiento dentro de su corte");
         }
-        TipoMovimientoEfectivo tipo = parseTipo(req.tipo());
-        if (tipo != TipoMovimientoEfectivo.RETIRO && tipo != TipoMovimientoEfectivo.FONDO) {
-            throw new IllegalStateException("Con la caja cerrada solo se puede retirar o agregar efectivo");
+        if (tipo != TipoMovimientoEfectivo.RETIRO && tipo != TipoMovimientoEfectivo.FONDO && tipo != TipoMovimientoEfectivo.GASTO) {
+            throw new IllegalStateException("Con la caja cerrada solo se puede retirar, gastar o agregar efectivo");
         }
         BigDecimal monto = requerirMonto(req.monto());
         BigDecimal actual = caja.getMontoPendiente() != null ? caja.getMontoPendiente() : BigDecimal.ZERO;
         if (tipo.isSalida()) asegurarDisponible(actual, monto, false);
         BigDecimal restanteEsperado = tipo.isSalida() ? actual.subtract(monto) : actual.add(monto);
+        BigDecimal restanteContado = admin ? req.restanteContado() : null;
 
         MovimientoEfectivo m = nuevo(caja.getCentro(), caja, tipo, monto, actor);
         aplicarDetalles(m, req, caja.getCentro().getId(), actor);
         m.setRestanteEsperado(restanteEsperado);
-        m.setRestanteContado(req.restanteContado());
+        m.setRestanteContado(restanteContado);
         m = movimientoRepository.save(m);
 
-        if (req.restanteContado() != null) {
-            caja.setMontoPendiente(req.restanteContado());
+        if (tipo == TipoMovimientoEfectivo.GASTO) {
+            MovimientoFinanciero egreso = cajaService.registrarEgresoDeCorte(actor, caja.getCentro().getId(),
+                    req.categoriaId(), monto, "Gasto de caja (" + caja.getNombre() + ", caja cerrada): " + m.getConcepto(),
+                    m.getComprobanteUrl(), caja.getSucursal());
+            m.setMovimientoFinancieroId(egreso.getId());
+            m = movimientoRepository.save(m);
+        }
+
+        if (restanteContado != null) {
+            caja.setMontoPendiente(restanteContado);
             caja.setMetodoConteoPendiente(MetodoConteo.ADMIN_PRESENCIAL);
             caja.setContadoPendientePor(actor);
             caja.setContadoPendienteEn(LocalDateTime.now());
@@ -198,7 +255,32 @@ public class MovimientoEfectivoService {
             caja.setMontoPendiente(restanteEsperado);
         }
         cajaRepository.save(caja);
+        if (!admin) avisarDestinatarios(caja, m, actor);
         return m;
+    }
+
+    /**
+     * Avisa a los destinatarios del reporte de fin de dia de lo que registro un cajero al recibir
+     * la caja. El correo sale asincrono: aqui se arma todo el texto (nada de entidades perezosas).
+     */
+    private void avisarDestinatarios(CajaRegistradora caja, MovimientoEfectivo m, Usuario actor) {
+        Centro centro = caja.getCentro();
+        boolean retiro = m.getTipo() == TipoMovimientoEfectivo.RETIRO;
+        String detalle = retiro ? m.getDestino().describir(m.getDestinoOtro()) : m.getConcepto();
+        String persona = m.getPersona() != null ? m.getPersona().getNombre() : actor.getNombre();
+        String cuando = m.getOcurridoEn().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"));
+        String asunto = (retiro ? "Retiro" : "Gasto") + " antes de abrir " + caja.getNombre();
+        String cuerpo = actor.getNombre() + " registró un " + (retiro ? "retiro" : "gasto") + " al recibir la caja "
+                + caja.getNombre() + (caja.getSucursal() != null ? " (" + caja.getSucursal().getNombre() + ")" : "") + ".\n\n"
+                + "Monto: " + MONEDA.format(m.getMonto()) + "\n"
+                + (retiro ? "Destino: " : "Concepto: ") + detalle + "\n"
+                + (retiro ? "Quién retiró: " : "Quién hizo el gasto: ") + persona + "\n"
+                + "Fecha: " + cuando + "\n\n"
+                + "Es efectivo que quedó del turno anterior y ya no estaba al abrir. Lo puedes revisar en Cortes de caja.";
+        MailService.Remitente remitente = MailService.Remitente.de(centro);
+        for (String email : destinatariosService.correos(centro)) {
+            mailService.send(remitente, email, asunto, cuerpo);
+        }
     }
 
     /** Sube la foto/PDF de un comprobante (ticket de gasto, evidencia de conteo...) y devuelve su ruta. */
@@ -240,10 +322,10 @@ public class MovimientoEfectivoService {
         switch (m.getTipo()) {
             case GASTO -> {
                 if (concepto == null) throw new IllegalStateException("Escribe el concepto del gasto");
+                if (req.personaId() != null) m.setPersona(buscarPersona(req.personaId(), centroId, actor));
             }
             case RETIRO -> {
-                if (req.destino() == null || req.destino().isBlank()) throw new IllegalStateException("Indica el destino del dinero");
-                m.setDestino(DestinoRetiro.valueOf(req.destino()));
+                aplicarDestino(m, req.destino(), req.destinoOtro());
                 m.setPersona(req.personaId() != null ? buscarPersona(req.personaId(), centroId, actor)
                         : usuarioRepository.getReferenceById(actor.getId()));
             }
@@ -270,15 +352,38 @@ public class MovimientoEfectivoService {
         }
         m.setConcepto(concepto);
         m.setReferencia(blankToNull(req.referencia()));
-        m.setComprobanteUrl(blankToNull(req.comprobanteUrl()));
+        m.setComprobanteUrl(RutaComprobante.normalizar(req.comprobanteUrl()));
     }
 
-    /** Persona del mismo centro (o el propio actor: un SUPER_ADMIN no tiene centro propio). */
+    /** Pone el destino de un retiro; "Otro" exige escribirlo. */
+    void aplicarDestino(MovimientoEfectivo m, String destino, String otro) {
+        if (destino == null || destino.isBlank()) throw new IllegalStateException("Indica el destino del dinero");
+        DestinoRetiro d;
+        try {
+            d = DestinoRetiro.valueOf(destino);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Destino no valido");
+        }
+        String escrito = blankToNull(otro);
+        if (d == DestinoRetiro.OTRO && escrito == null) throw new IllegalStateException("Escribe el destino del dinero");
+        m.setDestino(d);
+        m.setDestinoOtro(d == DestinoRetiro.OTRO ? truncar(escrito, 100) : null);
+    }
+
+    /**
+     * Persona del mismo centro, un dueño que lo tiene como centro adicional, o el propio actor
+     * (un SUPER_ADMIN no tiene centro propio).
+     */
     Usuario buscarPersona(Long personaId, Long centroId, Usuario actor) {
         if (personaId.equals(actor.getId())) return usuarioRepository.getReferenceById(actor.getId());
-        return usuarioRepository.findById(personaId)
-                .filter(u -> u.getCentro() != null && u.getCentro().getId().equals(centroId))
+        Usuario u = usuarioRepository.findById(personaId)
+                .filter(x -> x.getDeletedAt() == null)
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado"));
+        boolean mismoCentro = u.getCentro() != null && u.getCentro().getId().equals(centroId);
+        boolean duenoDelCentro = !mismoCentro && usuarioRepository.activosDelCentroConNivel(centroId, NivelJerarquia.SUPERVISOR)
+                .stream().anyMatch(s -> s.getId().equals(personaId));
+        if (!mismoCentro && !duenoDelCentro) throw new ResourceNotFoundException("Usuario no encontrado");
+        return u;
     }
 
     private static TipoMovimientoEfectivo parseTipo(String tipo) {
@@ -322,6 +427,8 @@ public class MovimientoEfectivoService {
                 m.getCorteCaja() != null ? m.getCorteCaja().getId() : null,
                 m.getRegistradoPor() != null ? m.getRegistradoPor().getNombre() : null,
                 m.getCreatedAt(), m.getOcurridoEn(), m.isRegistradoDespues(),
-                m.getRestanteEsperado(), m.getRestanteContado(), m.getMovimientoFinancieroId());
+                m.getRestanteEsperado(), m.getRestanteContado(), m.getMovimientoFinancieroId(),
+                m.getDestinoOtro(), m.getVentaId(), m.getPagoMembresiaId(),
+                m.getRegistradoPor() != null ? m.getRegistradoPor().getId() : null);
     }
 }

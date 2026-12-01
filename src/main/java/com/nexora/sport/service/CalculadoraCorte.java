@@ -4,6 +4,7 @@ import com.nexora.sport.dto.CorteCajaResumenDto;
 import com.nexora.sport.model.*;
 import com.nexora.sport.repository.MovimientoEfectivoRepository;
 import com.nexora.sport.repository.PagoMembresiaRepository;
+import com.nexora.sport.repository.MovimientoCreditoRepository;
 import com.nexora.sport.repository.VentaRepository;
 import org.springframework.stereotype.Component;
 
@@ -25,9 +26,11 @@ public class CalculadoraCorte {
     private final VentaRepository ventaRepository;
     private final PagoMembresiaRepository pagoMembresiaRepository;
     private final MovimientoEfectivoRepository movimientoRepository;
+    private final MovimientoCreditoRepository creditoRepository;
 
     public CalculadoraCorte(VentaRepository ventaRepository, PagoMembresiaRepository pagoMembresiaRepository,
-                            MovimientoEfectivoRepository movimientoRepository) {
+                            MovimientoEfectivoRepository movimientoRepository, MovimientoCreditoRepository creditoRepository) {
+        this.creditoRepository = creditoRepository;
         this.ventaRepository = ventaRepository;
         this.pagoMembresiaRepository = pagoMembresiaRepository;
         this.movimientoRepository = movimientoRepository;
@@ -35,7 +38,7 @@ public class CalculadoraCorte {
 
     public CorteCajaResumenDto resumir(CorteCaja corte) {
         BigDecimal vEfectivo = BigDecimal.ZERO, vTarjeta = BigDecimal.ZERO, vTransferencia = BigDecimal.ZERO,
-                vOtro = BigDecimal.ZERO, vTotal = BigDecimal.ZERO, totalCancelado = BigDecimal.ZERO;
+                vOtro = BigDecimal.ZERO, vCredito = BigDecimal.ZERO, vTotal = BigDecimal.ZERO, totalCancelado = BigDecimal.ZERO;
         int transacciones = 0, canceladas = 0;
         for (Venta v : ventaRepository.findByCorteCajaId(corte.getId())) {
             if (v.getEstado() == EstadoVenta.CANCELADA) {
@@ -49,7 +52,22 @@ public class CalculadoraCorte {
                 case EFECTIVO -> vEfectivo = vEfectivo.add(v.getTotal());
                 case TARJETA -> vTarjeta = vTarjeta.add(v.getTotal());
                 case TRANSFERENCIA -> vTransferencia = vTransferencia.add(v.getTotal());
+                // A credito: es venta (cuenta en el total) pero no entra dinero; lo que dejo
+                // al comprar entra como abono, abajo.
+                case CREDITO -> vCredito = vCredito.add(v.getTotal());
                 default -> vOtro = vOtro.add(v.getTotal());
+            }
+        }
+
+        // Abonos de credito cobrados en este turno (al vender a credito o desde "Creditos").
+        BigDecimal aEfectivo = BigDecimal.ZERO, aTarjeta = BigDecimal.ZERO, aTransferencia = BigDecimal.ZERO;
+        for (Object[] fila : creditoRepository.abonosPorCorte(corte.getId())) {
+            BigDecimal suma = (BigDecimal) fila[1];
+            switch ((MetodoPago) fila[0]) {
+                case EFECTIVO -> aEfectivo = aEfectivo.add(suma);
+                case TARJETA -> aTarjeta = aTarjeta.add(suma);
+                case TRANSFERENCIA -> aTransferencia = aTransferencia.add(suma);
+                default -> { }
             }
         }
 
@@ -69,7 +87,7 @@ public class CalculadoraCorte {
         }
 
         BigDecimal entradas = BigDecimal.ZERO, gastos = BigDecimal.ZERO, retiros = BigDecimal.ZERO,
-                reembolsos = BigDecimal.ZERO, prestamosSalida = BigDecimal.ZERO;
+                reembolsos = BigDecimal.ZERO, prestamosSalida = BigDecimal.ZERO, devoluciones = BigDecimal.ZERO;
         for (Object[] fila : movimientoRepository.sumarPorTipo(corte.getId())) {
             BigDecimal suma = (BigDecimal) fila[1];
             switch ((TipoMovimientoEfectivo) fila[0]) {
@@ -78,18 +96,19 @@ public class CalculadoraCorte {
                 case RETIRO -> retiros = retiros.add(suma);
                 case REEMBOLSO -> reembolsos = reembolsos.add(suma);
                 case PRESTAMO_SALIDA -> prestamosSalida = prestamosSalida.add(suma);
+                case DEVOLUCION -> devoluciones = devoluciones.add(suma);
             }
         }
 
         BigDecimal inicial = corte.getMontoInicial() != null ? corte.getMontoInicial() : BigDecimal.ZERO;
-        BigDecimal esperado = inicial.add(vEfectivo).add(mEfectivo).add(entradas)
-                .subtract(gastos).subtract(retiros).subtract(reembolsos).subtract(prestamosSalida);
+        BigDecimal esperado = inicial.add(vEfectivo).add(mEfectivo).add(aEfectivo).add(entradas)
+                .subtract(gastos).subtract(retiros).subtract(reembolsos).subtract(prestamosSalida).subtract(devoluciones);
         boolean ciego = corte.getCentro() != null && corte.getCentro().isConteoCiego();
 
         return new CorteCajaResumenDto(inicial, vEfectivo, vTarjeta, vTransferencia, vOtro, vTotal, transacciones,
                 canceladas, totalCancelado, mEfectivo, mTarjeta, mTransferencia, mOtro,
                 mEfectivo.add(mTarjeta).add(mTransferencia).add(mOtro), pagos,
-                entradas, gastos, retiros, reembolsos, prestamosSalida, esperado, ciego);
+                entradas, gastos, retiros, reembolsos, prestamosSalida, devoluciones, vCredito, aEfectivo, aTarjeta, aTransferencia, esperado, ciego);
     }
 
     public BigDecimal efectivoEsperado(CorteCaja corte) {
@@ -101,6 +120,7 @@ public class CalculadoraCorte {
         return new CorteCajaResumenDto(r.montoInicial(), null, r.ventasTarjeta(), r.ventasTransferencia(), r.ventasOtro(),
                 null, r.totalTransacciones(), r.canceladas(), r.totalCancelado(), null, r.membresiasTarjeta(),
                 r.membresiasTransferencia(), r.membresiasOtro(), null, r.pagosMembresia(), r.totalEntradas(),
-                r.totalGastos(), r.totalRetiros(), r.totalReembolsos(), r.totalPrestamosSalida(), null, true);
+                r.totalGastos(), r.totalRetiros(), r.totalReembolsos(), r.totalPrestamosSalida(), r.totalDevoluciones(),
+                r.ventasCredito(), null, r.abonosCreditoTarjeta(), r.abonosCreditoTransferencia(), null, true);
     }
 }

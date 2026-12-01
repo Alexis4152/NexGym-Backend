@@ -43,13 +43,13 @@ public class DisciplinaController {
     }
 
     @PutMapping("/{id}")
-    public ApiResponse<DisciplinaDto> actualizar(@PathVariable Long id, @Valid @RequestBody DisciplinaRequest request) {
-        return ApiResponse.ok("Disciplina actualizada", disciplinaService.actualizar(id, request));
+    public ApiResponse<DisciplinaDto> actualizar(@AuthenticationPrincipal Usuario actor, @PathVariable Long id, @Valid @RequestBody DisciplinaRequest request) {
+        return ApiResponse.ok("Disciplina actualizada", disciplinaService.actualizar(actor, id, request));
     }
 
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> desactivar(@PathVariable Long id) {
-        disciplinaService.desactivar(id);
+    public ApiResponse<Void> desactivar(@AuthenticationPrincipal Usuario actor, @PathVariable Long id) {
+        disciplinaService.desactivar(actor, id);
         return ApiResponse.ok("Disciplina desactivada", null);
     }
 }

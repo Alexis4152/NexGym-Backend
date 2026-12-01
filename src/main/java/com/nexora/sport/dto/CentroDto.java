@@ -32,5 +32,7 @@ public record CentroDto(
         /** Conteo ciego del corte de caja (ver Centro#conteoCiego). */
         boolean conteoCiego,
         /** false = opera de lunes a sabado; true = de lunes a domingo (ver Centro#operaDomingos). */
-        boolean operaDomingos
+        boolean operaDomingos,
+        boolean creditosActivo,
+        java.math.BigDecimal creditoLimiteAlumno
 ) {}

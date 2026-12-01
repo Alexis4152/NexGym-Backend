@@ -129,7 +129,7 @@ public class ApartadoService {
         return PageResponse.of(apartadoRepository.buscar(centroId, estado, desdeFecha, hastaFecha, texto, pageable), a -> toDto(a, false));
     }
 
-    public Apartado buscar(Long id) {
+    private Apartado buscar(Long id) {
         return apartadoRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Apartado no encontrado"));
     }
 
@@ -158,8 +158,10 @@ public class ApartadoService {
     }
 
     @Transactional(readOnly = true)
-    public ApartadoDto obtener(Long id) {
-        return toDto(buscar(id), true);
+    public ApartadoDto obtener(Long id, Usuario actor) {
+        Apartado apartado = buscar(id);
+        AlcanceCentro.exigir(apartado.getCentro(), tenantScope.scopeId(actor), "Apartado no encontrado");
+        return toDto(apartado, true);
     }
 
     @Transactional
@@ -427,8 +429,8 @@ public class ApartadoService {
     }
 
     @Transactional
-    public ApartadoDto eliminarItem(Long apartadoId, Long itemId) {
-        Apartado apartado = bloquear(apartadoId, null);
+    public ApartadoDto eliminarItem(Long apartadoId, Long itemId, Usuario actor) {
+        Apartado apartado = bloquear(apartadoId, actor);
         if (apartado.getEstado() != EstadoApartado.PENDIENTE) {
             throw new IllegalStateException("Solo se pueden quitar articulos mientras el apartado esta pendiente");
         }

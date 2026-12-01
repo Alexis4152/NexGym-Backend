@@ -86,6 +86,26 @@ public class Venta {
     @Column(name = "cancelada_en")
     private LocalDateTime canceladaEn;
 
+    /** Venta a credito (metodoPago CREDITO): el alumno al que se le fio (ver MovimientoCredito). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "alumno_credito_id")
+    private Alumno alumnoCredito;
+
+    /** Lo que dejo al comprar a credito (0 si nada) y en que metodo. */
+    @Column(name = "credito_abono", precision = 12, scale = 2)
+    private BigDecimal creditoAbono;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "credito_metodo_abono", length = 20)
+    private MetodoPago creditoMetodoAbono;
+
+    /** Lo que debia antes y lo que quedo debiendo despues de esta venta (para el ticket). */
+    @Column(name = "credito_saldo_anterior", precision = 12, scale = 2)
+    private BigDecimal creditoSaldoAnterior;
+
+    @Column(name = "credito_saldo_despues", precision = 12, scale = 2)
+    private BigDecimal creditoSaldoDespues;
+
     /** El MovimientoFinanciero hermano creado por CajaService#registrarIngresoDeVenta.
      * Sin esta FK, cancelar la venta no podia encontrarlo para anularlo (soft-void) y el
      * dashboard/reportes seguian contando el ingreso de una venta ya cancelada. */

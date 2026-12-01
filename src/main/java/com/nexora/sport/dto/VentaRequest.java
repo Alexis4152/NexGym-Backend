@@ -15,11 +15,16 @@ public record VentaRequest(
         @PositiveOrZero @DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2) @Digits(integer = Limites.DINERO_12_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal impuesto,
         @PositiveOrZero @DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2) @Digits(integer = Limites.DINERO_12_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal montoRecibido,
         @Size(max = 300) String notas,
-        @NotEmpty @Valid List<ItemRequest> items
+        @NotEmpty @Valid List<ItemRequest> items,
+        /** metodoPago CREDITO: el QR escaneado del alumno (obligatorio), lo que deja y como lo paga.
+         * En efectivo, montoRecibido es lo que entrega para ese pago. */
+        @Size(max = 80) String creditoQr,
+        @PositiveOrZero @DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2) @Digits(integer = Limites.DINERO_12_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal creditoAbono,
+        String creditoMetodoAbono
 ) {
     public record ItemRequest(
             @NotNull Long articuloId,
-            @NotNull @Positive Integer cantidad,
+            @NotNull @Positive @Max(value = 9_999_999, message = "La cantidad máxima por producto es 9,999,999 piezas") Integer cantidad,
             @PositiveOrZero @DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2) @Digits(integer = Limites.DINERO_12_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal descuento
     ) {}
 }

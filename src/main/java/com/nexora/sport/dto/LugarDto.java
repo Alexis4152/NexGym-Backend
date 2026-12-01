@@ -12,5 +12,11 @@ public record LugarDto(
         Integer capacidadMaxima,
         boolean activo,
         Set<Long> disciplinaIds,
-        Set<String> disciplinaNombres
+        Set<String> disciplinaNombres,
+        boolean usaDireccionSucursal,
+        String indicacion,
+        /** Domicilio de la sucursal (para mostrarlo al elegir "el mismo de la sucursal"). */
+        String sucursalDireccion,
+        /** Donde esta, listo para mostrar: domicilio + indicacion. */
+        String ubicacion
 ) {}

@@ -90,7 +90,7 @@ public class ReembolsoService {
         r.setPagadoExternoPor(req.pagadoPorId() != null
                 ? movimientoService.buscarPersona(req.pagadoPorId(), r.getCentro().getId(), actor) : actorRef);
         r.setReferencia(blankToNull(req.referencia()));
-        r.setComprobanteUrl(blankToNull(req.comprobanteUrl()));
+        r.setComprobanteUrl(RutaComprobante.normalizar(req.comprobanteUrl()));
         return toDto(reembolsoRepository.save(r));
     }
 

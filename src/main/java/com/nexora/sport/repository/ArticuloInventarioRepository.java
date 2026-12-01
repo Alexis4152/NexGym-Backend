@@ -18,6 +18,9 @@ public interface ArticuloInventarioRepository extends JpaRepository<ArticuloInve
 
     Optional<ArticuloInventario> findByCentroIdAndCodigoBarras(Long centroId, String codigoBarras);
 
+    /** El mismo codigo puede existir en varias sucursales: el POS busca el de la suya. */
+    Optional<ArticuloInventario> findFirstByCentroIdAndSucursalIdAndCodigoBarras(Long centroId, Long sucursalId, String codigoBarras);
+
     /** Filtros homologados con DemoPV#Inventory (buscador por nombre/codigo + categoria + stock bajo, todos opcionales),
      * mas sucursal (tambien opcional: null = todas las sucursales del centro, vista global del Dueno). */
     // cast(:q as string): sin el cast, con :q null Postgres no logra inferir su tipo

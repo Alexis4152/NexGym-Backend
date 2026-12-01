@@ -108,6 +108,19 @@ public class CorteCajaController {
     }
 
     /** Movimientos con la caja cerrada que vio este corte al recibir la caja. */
+    /** Ventas y pagos de membresia cancelados del turno, con quien los cancelo. */
+    @GetMapping("/{id}/cancelaciones")
+    public ApiResponse<List<CancelacionCorteDto>> cancelaciones(@AuthenticationPrincipal Usuario actor, @PathVariable Long id) {
+        return ApiResponse.ok(corteCajaService.cancelaciones(actor, id));
+    }
+
+    /** Productos de una venta cancelada que aparece en el corte. */
+    @GetMapping("/{id}/ventas/{ventaId}/productos")
+    public ApiResponse<List<ProductoCancelacionDto>> productosCancelados(@AuthenticationPrincipal Usuario actor, @PathVariable Long id,
+                                                                         @PathVariable Long ventaId) {
+        return ApiResponse.ok(corteCajaService.productosCancelados(actor, id, ventaId));
+    }
+
     @GetMapping("/{id}/movimientos-recibidos")
     public ApiResponse<List<MovimientoEfectivoDto>> movimientosRecibidos(@AuthenticationPrincipal Usuario actor, @PathVariable Long id) {
         return ApiResponse.ok(corteCajaService.movimientosRecibidos(actor, id));

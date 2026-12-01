@@ -161,6 +161,28 @@ public class CorteCaja {
     @Column(name = "total_prestamos_salida", precision = 12, scale = 2)
     private BigDecimal totalPrestamosSalida;
 
+    /** Si el corte ya estaba cerrado en ese momento (p. ej. al cancelar uno de sus cobros). */
+    public static boolean cerradoAntesDe(CorteCaja corte, java.time.LocalDateTime momento) {
+        return corte != null && corte.getCerradoEn() != null && momento != null && !corte.getCerradoEn().isAfter(momento);
+    }
+
+    /** Efectivo devuelto en este corte al cancelar ventas o pagos de turnos ya cerrados. */
+    @Column(name = "total_devoluciones", precision = 12, scale = 2)
+    private BigDecimal totalDevoluciones;
+
+    /** Ventas a credito y abonos de credito cobrados en el turno (ver CalculadoraCorte). */
+    @Column(name = "ventas_credito", precision = 12, scale = 2)
+    private BigDecimal ventasCredito;
+
+    @Column(name = "abonos_credito_efectivo", precision = 12, scale = 2)
+    private BigDecimal abonosCreditoEfectivo;
+
+    @Column(name = "abonos_credito_tarjeta", precision = 12, scale = 2)
+    private BigDecimal abonosCreditoTarjeta;
+
+    @Column(name = "abonos_credito_transferencia", precision = 12, scale = 2)
+    private BigDecimal abonosCreditoTransferencia;
+
     // ---------------------------------------------------------------- arqueo de cierre
     /** Efectivo contado al cerrar; null = nadie conto (cierre forzado sin conteo / automatico). */
     @Column(name = "monto_contado", precision = 12, scale = 2)

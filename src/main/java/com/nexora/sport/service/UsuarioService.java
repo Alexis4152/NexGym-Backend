@@ -12,6 +12,7 @@ import com.nexora.sport.model.Sucursal;
 import com.nexora.sport.model.Usuario;
 import com.nexora.sport.repository.CentroRepository;
 import com.nexora.sport.repository.InstructorRepository;
+import com.nexora.sport.repository.RefreshTokenRepository;
 import com.nexora.sport.repository.RolRepository;
 import com.nexora.sport.repository.SucursalRepository;
 import com.nexora.sport.repository.UsuarioRepository;
@@ -20,6 +21,7 @@ import com.nexora.sport.security.TenantScope;
 import com.nexora.sport.util.PasswordGenerator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -29,6 +31,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -45,12 +48,17 @@ public class UsuarioService {
     private final MailService mailService;
     private final TenantScope tenantScope;
     private final InstructorRepository instructorRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final String entorno;
 
     public UsuarioService(UsuarioRepository usuarioRepository, RolRepository rolRepository,
                            CentroRepository centroRepository, SucursalRepository sucursalRepository,
                            PasswordEncoder passwordEncoder, MailService mailService, TenantScope tenantScope,
-                           InstructorRepository instructorRepository) {
+                           InstructorRepository instructorRepository, RefreshTokenRepository refreshTokenRepository,
+                           @Value("${app.env:dev}") String entorno) {
         this.instructorRepository = instructorRepository;
+        this.refreshTokenRepository = refreshTokenRepository;
+        this.entorno = entorno;
         this.usuarioRepository = usuarioRepository;
         this.rolRepository = rolRepository;
         this.centroRepository = centroRepository;
@@ -66,9 +74,18 @@ public class UsuarioService {
         return PageResponse.of(usuarioRepository.findByCentroIdAndDeletedAtIsNull(centroId, pageable), this::toDto);
     }
 
+    /** Resultado del alta: el usuario y si el correo con su acceso se pudo enviar (hallazgo B21). */
+    public record UsuarioCreado(UsuarioDto usuario, boolean accesoEnviado) {}
+
+    /** Hallazgo B20: el correo de acceso se guarda sin espacios y en minusculas. */
+    static String normalizarEmail(String email) {
+        return email == null ? null : email.trim().toLowerCase(Locale.ROOT);
+    }
+
     @Transactional
-    public UsuarioDto crear(Usuario actor, UsuarioRequest request) {
-        if (usuarioRepository.existsByEmail(request.email())) {
+    public UsuarioCreado crear(Usuario actor, UsuarioRequest request) {
+        String email = normalizarEmail(request.email());
+        if (usuarioRepository.existsByEmail(email)) {
             throw new FieldConflictException("email", "Ya existe un usuario con ese correo");
         }
         Long centroId = tenantScope.scopeId(actor);
@@ -86,24 +103,66 @@ public class UsuarioService {
         usuario.setSucursalesAdicionales(adicionales);
         usuario.setRol(rol);
         usuario.setNombre(request.nombre());
-        usuario.setEmail(request.email());
+        usuario.setEmail(email);
         usuario.setPasswordHash(passwordEncoder.encode(tempPassword));
         usuario.setMustChangePassword(true);
         usuario = usuarioRepository.save(usuario);
-        enviarAcceso(usuario, rol, tempPassword);
-        return toDto(usuario);
+        boolean enviado = enviarAcceso(usuario, rol, tempPassword);
+        return new UsuarioCreado(toDto(usuario), enviado);
     }
 
-    private void enviarAcceso(Usuario usuario, Rol rol, String tempPassword) {
+    /**
+     * Manda la contrasena temporal por correo y dice si salio. Hallazgo M11: la contrasena ya no
+     * se escribe en el log; solo en desarrollo (APP_ENV=dev) y si el correo no salio, para no
+     * perderla cuando no hay SMTP configurado.
+     */
+    private boolean enviarAcceso(Usuario usuario, Rol rol, String tempPassword) {
+        try {
+            mandarCorreoAcceso(usuario, tempPassword);
+            log.info("Usuario creado {} / rol {}; acceso enviado por correo", usuario.getEmail(), rol.getNombre());
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("Usuario creado {} / rol {}; no se pudo enviar el correo de acceso: {}",
+                    usuario.getEmail(), rol.getNombre(), e.getMessage());
+            if ("dev".equalsIgnoreCase(entorno)) {
+                log.info("[solo dev] Contrasena temporal de {}: {}", usuario.getEmail(), tempPassword);
+            }
+            return false;
+        }
+    }
+
+    /**
+     * Hallazgo B21: genera una nueva contrasena temporal y la vuelve a mandar, para cuando el
+     * correo del alta no llego. Solo mientras el usuario no haya activado su cuenta (despues
+     * tiene "Olvide mi contrasena"). Si el correo no sale, no se cambia nada.
+     */
+    @Transactional
+    public void reenviarAcceso(Usuario actor, Long id) {
+        Long centroId = tenantScope.scopeId(actor);
+        Usuario usuario = buscarDelCentro(centroId, id);
+        assertPuedeGestionar(actor, usuario);
+        if (!usuario.isMustChangePassword()) {
+            throw new IllegalStateException("Este usuario ya activo su cuenta; puede usar «Olvide mi contrasena»");
+        }
+        String tempPassword = PasswordGenerator.generate();
+        usuario.setPasswordHash(passwordEncoder.encode(tempPassword));
+        usuarioRepository.save(usuario);
+        refreshTokenRepository.revokeAllForUser(usuario.getId());
+        try {
+            mandarCorreoAcceso(usuario, tempPassword);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("No se pudo enviar el correo de acceso: " + e.getMessage()
+                    + ". Revisa la configuracion de «Correo del sistema».");
+        }
+    }
+
+    private void mandarCorreoAcceso(Usuario usuario, String tempPassword) {
         String nombreCentro = usuario.getCentro().getNombre();
-        mailService.send(usuario.getEmail(), "Tu acceso a " + nombreCentro + " (NexoraSport)",
+        mailService.sendSync(usuario.getEmail(), "Tu acceso a " + nombreCentro + " (NexoraSport)",
                 "Se creo una cuenta para ti en " + nombreCentro + ".\n\n" +
                         "Usuario: " + usuario.getEmail() +
                         "\nContrasena temporal: " + tempPassword +
                         "\n\nDeberas cambiarla al iniciar sesion por primera vez.");
-        // Si no hay SMTP configurado el correo se descarta silenciosamente (MailService es
-        // "best effort"); dejamos la contrasena temporal en el log para no perderla en dev.
-        log.info("Usuario creado {} / rol {} — contrasena temporal: {}", usuario.getEmail(), rol.getNombre(), tempPassword);
     }
 
     /** Rol de sistema que recibe la cuenta de un instructor (ver RolService#seedRolesPorDefecto). */
@@ -119,6 +178,7 @@ public class UsuarioService {
     @Transactional
     public Usuario obtenerOCrearCuentaInstructor(Usuario actor, Long centroId, String nombre, String email,
                                                  List<Sucursal> sucursales) {
+        email = normalizarEmail(email);
         var existente = usuarioRepository.findByEmailAndDeletedAtIsNull(email);
         if (existente.isPresent()) {
             Usuario u = existente.get();
@@ -159,6 +219,7 @@ public class UsuarioService {
     public void sincronizarCuentaInstructor(Usuario actor, Usuario cuenta, String nombre, String email,
                                             List<Sucursal> sucursales) {
         boolean esCuentaInstructor = ROL_INSTRUCTOR.equals(cuenta.getRol().getNombre());
+        email = normalizarEmail(email);
         if (!cuenta.getEmail().equalsIgnoreCase(email)) {
             if (!esCuentaInstructor) {
                 throw new FieldConflictException("email", "Esta ficha esta ligada a la cuenta de " + cuenta.getNombre() +

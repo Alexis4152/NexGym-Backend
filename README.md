@@ -50,11 +50,14 @@ configurarlas en el panel de tu proveedor de hosting; `.gitignore` ya ignora cua
 `.env` real que crees localmente.
 
 Para desarrollo local no necesitas configurar nada: todas tienen un default seguro
-para localhost. Antes de desplegar a produccion, como minimo cambia `APP_JWT_SECRET`
-y `APP_SEED_ADMIN_PASSWORD` (los defaults dicen literalmente "dev-only"/"CambiaEsta").
+para localhost. Con `APP_ENV=prod` (el Dockerfile lo pone por defecto) la app **no arranca** si
+`APP_JWT_SECRET` (minimo 32 caracteres), `APP_ENCRYPTION_KEY`, `DB_PASSWORD` o
+`APP_SEED_ADMIN_PASSWORD` siguen con el valor de desarrollo, o si `APP_COOKIE_SECURE` no es `true`.
+El error al arrancar dice cual falta.
 
 | Variable | Default (dev) | Para que sirve |
 |---|---|---|
+| `APP_ENV` | `dev` (`prod` en Docker) | En `prod` valida al arrancar que no queden secretos de desarrollo |
 | `DB_URL` | `jdbc:postgresql://localhost:5433/nexorasport` | Cadena de conexion JDBC a Postgres |
 | `DB_USER` | `postgres` | Usuario de la base de datos |
 | `DB_PASSWORD` | `root123` | Password de la base de datos |

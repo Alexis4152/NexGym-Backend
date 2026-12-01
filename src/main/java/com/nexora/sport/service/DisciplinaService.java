@@ -44,8 +44,15 @@ public class DisciplinaService {
                 .map(this::toDto).toList();
     }
 
-    public Disciplina buscar(Long id) {
+    private Disciplina buscar(Long id) {
         return disciplinaRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Disciplina no encontrada"));
+    }
+
+    /** Solo registros del centro de quien opera (hallazgo C1). */
+    private Disciplina buscarDelCentro(Usuario actor, Long id) {
+        Disciplina r = buscar(id);
+        AlcanceCentro.exigir(r.getCentro(), tenantScope.scopeId(actor), "Disciplina no encontrada");
+        return r;
     }
 
     @Transactional
@@ -63,15 +70,15 @@ public class DisciplinaService {
     }
 
     @Transactional
-    public DisciplinaDto actualizar(Long id, DisciplinaRequest request) {
-        Disciplina d = buscar(id);
+    public DisciplinaDto actualizar(Usuario actor, Long id, DisciplinaRequest request) {
+        Disciplina d = buscarDelCentro(actor, id);
         aplicar(d, request);
         return toDto(disciplinaRepository.save(d));
     }
 
     @Transactional
-    public void desactivar(Long id) {
-        Disciplina d = buscar(id);
+    public void desactivar(Usuario actor, Long id) {
+        Disciplina d = buscarDelCentro(actor, id);
         d.setActivo(false);
         disciplinaRepository.save(d);
     }
@@ -84,10 +91,23 @@ public class DisciplinaService {
         d.setModalidad(ModalidadDisciplina.valueOf(request.modalidad()));
         d.setLimiteAlumnos(request.limiteAlumnos());
         d.setRequiereInstalacion(request.requiereInstalacion());
+        boolean todoElDia = request.accesoLibre24h() == null || request.accesoLibre24h() || !d.permiteAccesoLibre();
+        if (!todoElDia) {
+            if (request.accesoLibreApertura() == null || request.accesoLibreCierre() == null) {
+                throw new IllegalArgumentException("Indica a qué hora abre y cierra el acceso libre, o elige 24 horas");
+            }
+            if (request.accesoLibreApertura().equals(request.accesoLibreCierre())) {
+                throw new IllegalArgumentException("La hora de apertura y la de cierre no pueden ser iguales (para todo el día elige 24 horas)");
+            }
+        }
+        d.setAccesoLibre24h(todoElDia);
+        d.setAccesoLibreApertura(todoElDia ? null : request.accesoLibreApertura());
+        d.setAccesoLibreCierre(todoElDia ? null : request.accesoLibreCierre());
     }
 
     public DisciplinaDto toDto(Disciplina d) {
         return new DisciplinaDto(d.getId(), d.getNombre(), d.getDescripcion(), d.getIcono(), d.getColor(),
-                d.getModalidad().name(), d.getLimiteAlumnos(), d.isRequiereInstalacion(), d.isActivo());
+                d.getModalidad().name(), d.getLimiteAlumnos(), d.isRequiereInstalacion(), d.isActivo(),
+                d.isAccesoLibre24h(), d.getAccesoLibreApertura(), d.getAccesoLibreCierre(), d.horarioAccesoLibre());
     }
 }

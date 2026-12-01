@@ -103,7 +103,7 @@ public class FaltanteService {
         pago.setMonto(req.monto());
         pago.setMetodo(metodo);
         pago.setReferencia(blankToNull(req.referencia()));
-        pago.setComprobanteUrl(blankToNull(req.comprobanteUrl()));
+        pago.setComprobanteUrl(RutaComprobante.normalizar(req.comprobanteUrl()));
         pago.setRegistradoPor(actorRef);
 
         if (metodo == MetodoPagoFaltante.CAJA) {

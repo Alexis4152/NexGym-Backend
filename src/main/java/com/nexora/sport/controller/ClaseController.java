@@ -67,8 +67,8 @@ public class ClaseController {
 
     @DeleteMapping("/{id}")
     @PreAuthorize("@sectionAccess.check('CLASES') and @permisoAccess.check('CLASES_CANCELAR')")
-    public ApiResponse<Void> desactivar(@PathVariable Long id) {
-        claseService.desactivar(id);
+    public ApiResponse<Void> desactivar(@AuthenticationPrincipal Usuario actor, @PathVariable Long id) {
+        claseService.desactivar(actor, id);
         return ApiResponse.ok("Clase desactivada", null);
     }
 }

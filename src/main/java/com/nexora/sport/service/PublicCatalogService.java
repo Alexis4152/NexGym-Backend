@@ -120,7 +120,8 @@ public class PublicCatalogService {
                 p.getDuracionCantidad(), p.getDuracionUnidad() != null ? p.getDuracionUnidad().name() : null,
                 p.getNumeroClasesIncluidas(), p.getPrecio(), p.isAccesoCompleto(), p.isPermiteAbonos(),
                 p.getLimiteAlumnos(), cupoDisponible,
-                p.getDisciplinas().stream().map(Disciplina::getNombre).toList()
+                p.getDisciplinas().stream().map(Disciplina::getNombre).toList(),
+                p.getImagenUrl()
         );
     }
 

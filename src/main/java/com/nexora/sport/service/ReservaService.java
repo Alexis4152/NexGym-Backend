@@ -76,10 +76,17 @@ public class ReservaService {
     public ReservaDto crear(Usuario actor, ReservaRequest request) {
         // Inscribir alumnos a una clase no es tarea del instructor (solo consulta su lista).
         alcanceInstructor.assertNoEsInstructor(actor);
+        Long centroId = tenantScope.scopeId(actor);
         Clase clase = claseRepository.findById(request.claseId())
                 .orElseThrow(() -> new ResourceNotFoundException("Clase no encontrada"));
+        AlcanceCentro.exigir(clase.getCentro(), centroId, "Clase no encontrada");
+        if (clase.getSucursal() != null && !tenantScope.sucursalPermite(actor, clase.getSucursal().getId())) {
+            throw new ResourceNotFoundException("Clase no encontrada");
+        }
         Alumno alumno = alumnoRepository.findById(request.alumnoId())
                 .orElseThrow(() -> new ResourceNotFoundException("Alumno no encontrado"));
+        AlcanceCentro.exigir(alumno.getCentro(), centroId, "Alumno no encontrado");
+        validarFecha(clase, request.fecha());
 
         if (reservaRepository.existsByClaseIdAndAlumnoIdAndFecha(clase.getId(), alumno.getId(), request.fecha())) {
             throw new IllegalStateException("El alumno ya tiene una reserva para esa clase y fecha");
@@ -97,7 +104,7 @@ public class ReservaService {
         }
 
         Reserva reserva = new Reserva();
-        reserva.setCentro(centroRepository.getReferenceById(tenantScope.scopeId(actor)));
+        reserva.setCentro(centroRepository.getReferenceById(centroId));
         reserva.setClase(clase);
         reserva.setAlumno(alumno);
         reserva.setFecha(request.fecha());
@@ -109,6 +116,21 @@ public class ReservaService {
             notificacionService.notificarAdminCupoLleno(clase, request.fecha());
         }
         return toDto(reserva);
+    }
+
+    /** Hallazgo M9: la fecha debe ser un dia en que la clase se imparte, no pasada, y la clase
+     * debe seguir activa. */
+    private static void validarFecha(Clase clase, java.time.LocalDate fecha) {
+        if (!clase.isActivo()) {
+            throw new IllegalStateException("La clase ya no esta activa");
+        }
+        if (fecha.isBefore(java.time.LocalDate.now())) {
+            throw new IllegalStateException("No se puede reservar en una fecha pasada");
+        }
+        if (CupoClaseService.diaDe(fecha) != clase.getDiaSemana()) {
+            throw new IllegalStateException("La clase se imparte los " + clase.getDiaSemana().name().toLowerCase()
+                    + "; elige una fecha de ese dia");
+        }
     }
 
     @Transactional

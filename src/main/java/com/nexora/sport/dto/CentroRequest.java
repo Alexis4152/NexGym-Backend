@@ -33,5 +33,10 @@ public record CentroRequest(
         Integer notificacionesHorasAntesClase,
         LocalTime horaCierreAutomaticoCorte,
         Boolean conteoCiego,
-        Boolean operaDomingos
+        Boolean operaDomingos,
+        /** Modulo de creditos (fiado). Al mandarlo se fija tambien creditoLimiteAlumno (null = sin limite). */
+        Boolean creditosActivo,
+        @jakarta.validation.constraints.PositiveOrZero
+        @jakarta.validation.constraints.DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2)
+        java.math.BigDecimal creditoLimiteAlumno
 ) {}

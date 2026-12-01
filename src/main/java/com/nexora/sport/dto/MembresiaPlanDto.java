@@ -23,5 +23,8 @@ public record MembresiaPlanDto(
         Set<Long> disciplinaIds,
         Set<String> disciplinaNombres,
         BigDecimal descuentoMaximoMonto,
-        BigDecimal descuentoMaximoPorcentaje
+        BigDecimal descuentoMaximoPorcentaje,
+        /** Imagen opcional del plan (null si no tiene). */
+        String imagenUrl,
+        boolean requiereClase
 ) {}

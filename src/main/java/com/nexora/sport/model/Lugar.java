@@ -32,8 +32,25 @@ public class Lugar {
     @Column(nullable = false, length = 150)
     private String nombre;
 
+    /** Direccion propia; solo si usaDireccionSucursal = false (otro edificio, otra calle). */
     @Column(length = 300)
     private String direccion;
+
+    /** La instalacion esta en el mismo domicilio de su sucursal (lo mas comun). */
+    @Column(name = "usa_direccion_sucursal", nullable = false, columnDefinition = "boolean default true")
+    private boolean usaDireccionSucursal = true;
+
+    /** Indicacion extra para llegar: "Planta alta", "Piso 3, al fondo"... */
+    @Column(length = 150)
+    private String indicacion;
+
+    /** Donde esta, para mostrarlo: el domicilio (el de la sucursal o el propio) y la indicacion. */
+    public String ubicacion() {
+        String base = usaDireccionSucursal ? (sucursal != null ? sucursal.getDireccion() : null) : direccion;
+        String extra = indicacion != null && !indicacion.isBlank() ? indicacion.trim() : null;
+        if (base == null || base.isBlank()) return extra;
+        return extra != null ? base.trim() + " · " + extra : base.trim();
+    }
 
     @Column(length = 300)
     private String notas;

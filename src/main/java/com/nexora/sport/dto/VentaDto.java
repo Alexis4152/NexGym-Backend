@@ -22,5 +22,12 @@ public record VentaDto(
         String estado,
         String notas,
         LocalDateTime createdAt,
-        List<VentaItemDto> items
+        List<VentaItemDto> items,
+        /** Venta a credito: alumno, lo que debia, lo que dejo (y como) y lo que quedo debiendo. */
+        Long creditoAlumnoId,
+        String creditoAlumnoNombre,
+        BigDecimal creditoSaldoAnterior,
+        BigDecimal creditoAbono,
+        String creditoMetodoAbono,
+        BigDecimal creditoSaldoDespues
 ) {}

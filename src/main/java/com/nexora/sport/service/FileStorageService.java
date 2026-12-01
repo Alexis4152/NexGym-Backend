@@ -51,9 +51,19 @@ public class FileStorageService {
         if (file.getSize() > tamanioMaximoBytes) {
             throw new IllegalArgumentException("El archivo no puede pesar mas de " + (tamanioMaximoBytes / (1024 * 1024)) + "MB");
         }
-        String contentType = file.getContentType();
+        // El tipo se decide por la firma real del archivo, no por lo que declara el cliente
+        // (ver FirmaArchivo): un archivo renombrado que no es imagen/PDF se rechaza.
+        String contentType;
+        try (java.io.InputStream in = file.getInputStream()) {
+            byte[] cabecera = new byte[12];
+            int leidos = in.readNBytes(cabecera, 0, cabecera.length);
+            contentType = com.nexora.sport.util.FirmaArchivo.detectar(cabecera, leidos);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("No se pudo leer el archivo");
+        }
         if (contentType == null || !tiposPermitidos.contains(contentType)) {
-            throw new IllegalArgumentException("Formato de archivo no soportado");
+            throw new IllegalArgumentException("Formato de archivo no soportado: sube una imagen PNG, JPG o WEBP"
+                    + (tiposPermitidos.contains("application/pdf") ? " o un PDF" : ""));
         }
         try {
             Path directorio = Paths.get(uploadsDir, carpeta, String.valueOf(entidadId)).toAbsolutePath().normalize();

@@ -31,8 +31,15 @@ public class ProveedorService {
         return PageResponse.of(proveedorRepository.findByCentroIdAndActivoTrue(tenantScope.scopeId(actor), pageable), this::toDto);
     }
 
-    public Proveedor buscar(Long id) {
+    private Proveedor buscar(Long id) {
         return proveedorRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Proveedor no encontrado"));
+    }
+
+    /** Solo registros del centro de quien opera (hallazgo C1). */
+    private Proveedor buscarDelCentro(Usuario actor, Long id) {
+        Proveedor r = buscar(id);
+        AlcanceCentro.exigir(r.getCentro(), tenantScope.scopeId(actor), "Proveedor no encontrado");
+        return r;
     }
 
     @Transactional
@@ -44,15 +51,15 @@ public class ProveedorService {
     }
 
     @Transactional
-    public ProveedorDto actualizar(Long id, ProveedorRequest request) {
-        Proveedor p = buscar(id);
+    public ProveedorDto actualizar(Usuario actor, Long id, ProveedorRequest request) {
+        Proveedor p = buscarDelCentro(actor, id);
         aplicar(p, request);
         return toDto(proveedorRepository.save(p));
     }
 
     @Transactional
-    public void desactivar(Long id) {
-        Proveedor p = buscar(id);
+    public void desactivar(Usuario actor, Long id) {
+        Proveedor p = buscarDelCentro(actor, id);
         p.setActivo(false);
         proveedorRepository.save(p);
     }

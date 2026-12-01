@@ -12,8 +12,13 @@ import java.util.List;
 import java.util.Optional;
 
 public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
-    Optional<Usuario> findByEmailAndDeletedAtIsNull(String email);
-    boolean existsByEmail(String email);
+    /** Hallazgo B20: el correo se compara sin mayusculas ni espacios (login, recuperacion, altas). */
+    @Query("select u from Usuario u where lower(u.email) = lower(trim(:email)) and u.deletedAt is null")
+    Optional<Usuario> findByEmailAndDeletedAtIsNull(@Param("email") String email);
+
+    /** Incluye usuarios dados de baja: su correo no se reutiliza. Sin distinguir mayusculas (B20). */
+    @Query("select count(u) > 0 from Usuario u where lower(u.email) = lower(trim(:email))")
+    boolean existsByEmail(@Param("email") String email);
     Page<Usuario> findByCentroIdAndDeletedAtIsNull(Long centroId, Pageable pageable);
 
     /** Usuarios vigentes con un rol (no se elimina un rol que alguien sigue usando). */

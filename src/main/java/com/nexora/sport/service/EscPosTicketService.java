@@ -66,6 +66,17 @@ public class EscPosTicketService {
         ctl(buf, 0x1B, 0x45, 0x01);
         text(buf, padBetween("TOTAL", money(venta.getTotal())) + "\n");
         ctl(buf, 0x1B, 0x45, 0x00);
+        if (venta.getMetodoPago() == MetodoPago.CREDITO && venta.getCreditoSaldoDespues() != null) {
+            text(buf, "A CREDITO\n");
+            text(buf, padBetween("Debia", money(venta.getCreditoSaldoAnterior())) + "\n");
+            text(buf, padBetween("Esta compra", money(venta.getTotal())) + "\n");
+            if (venta.getCreditoAbono() != null && venta.getCreditoAbono().signum() > 0) {
+                text(buf, padBetween("Deja (" + metodoCorto(venta.getCreditoMetodoAbono()) + ")", "-" + money(venta.getCreditoAbono())) + "\n");
+            }
+            ctl(buf, 0x1B, 0x45, 0x01);
+            text(buf, padBetween("DEBE AHORA", money(venta.getCreditoSaldoDespues())) + "\n");
+            ctl(buf, 0x1B, 0x45, 0x00);
+        }
         if (venta.getMontoRecibido() != null) {
             text(buf, padBetween("Recibido", money(venta.getMontoRecibido())) + "\n");
             text(buf, padBetween("Cambio", money(venta.getCambio())) + "\n");
@@ -170,6 +181,7 @@ public class EscPosTicketService {
             case EFECTIVO -> "efectivo";
             case TARJETA -> "tarjeta";
             case TRANSFERENCIA -> "transf.";
+            case CREDITO -> "credito";
             default -> "otro";
         };
     }

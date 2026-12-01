@@ -51,8 +51,8 @@ public class ApartadoController {
     }
 
     @GetMapping("/{id}")
-    public ApiResponse<ApartadoDto> obtener(@PathVariable Long id) {
-        return ApiResponse.ok(apartadoService.obtener(id));
+    public ApiResponse<ApartadoDto> obtener(@PathVariable Long id, @AuthenticationPrincipal Usuario actor) {
+        return ApiResponse.ok(apartadoService.obtener(id, actor));
     }
 
     @PostMapping("/{id}/confirmar")
@@ -74,7 +74,7 @@ public class ApartadoController {
     }
 
     @DeleteMapping("/{id}/items/{itemId}")
-    public ApiResponse<ApartadoDto> eliminarItem(@PathVariable Long id, @PathVariable Long itemId) {
-        return ApiResponse.ok("Articulo quitado del apartado", apartadoService.eliminarItem(id, itemId));
+    public ApiResponse<ApartadoDto> eliminarItem(@PathVariable Long id, @PathVariable Long itemId, @AuthenticationPrincipal Usuario actor) {
+        return ApiResponse.ok("Articulo quitado del apartado", apartadoService.eliminarItem(id, itemId, actor));
     }
 }

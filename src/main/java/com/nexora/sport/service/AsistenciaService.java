@@ -104,12 +104,43 @@ public class AsistenciaService {
         return opciones(actor, alumnoId, null);
     }
 
+    /**
+     * Desde donde se registra: el centro, las sucursales que abarca (null = todas), el
+     * instructor acotado (solo sus clases) y quien queda como autor. En recepcion sale del
+     * usuario; en un dispositivo de acceso (kiosco), de la sucursal del dispositivo.
+     */
+    record Alcance(Long centroId, Set<Long> sucursales, Instructor instructor, Set<Long> clasesInstructor,
+                   Usuario registradoPor, DispositivoAcceso dispositivo) {}
+
+    private Alcance alcanceDe(Usuario actor) {
+        Instructor instructor = alcanceInstructor.instructorAcotado(actor).orElse(null);
+        return new Alcance(tenantScope.scopeId(actor), tenantScope.sucursalesPermitidas(actor), instructor,
+                instructor != null ? alcanceInstructor.claseIds(instructor) : null, actor, null);
+    }
+
+    private static Alcance alcanceDe(DispositivoAcceso dispositivo) {
+        return new Alcance(dispositivo.getCentro().getId(), Set.of(dispositivo.getSucursal().getId()),
+                null, null, null, dispositivo);
+    }
+
+    /** Opciones vistas desde un dispositivo de acceso: solo clases de su sucursal (ver KioscoService). */
+    @Transactional(readOnly = true)
+    public OpcionesAsistenciaDto opcionesDispositivo(DispositivoAcceso dispositivo, Long alumnoId) {
+        return opcionesEn(alcanceDe(dispositivo), alumnoId, null);
+    }
+
+    /** Registro desde un dispositivo de acceso: nunca crea horarios fijos (eso lo decide recepcion). */
+    @Transactional
+    public AsistenciaDto registrarDispositivo(DispositivoAcceso dispositivo, AsistenciaRequest request) {
+        return registrarEn(alcanceDe(dispositivo), request);
+    }
+
     /** Clases de hoy (en el alcance del actor) con su cupo y cuantos ya pasaron lista. */
     @Transactional(readOnly = true)
     public List<ClaseHoyDto> clasesHoy(Usuario actor) {
         Long centroId = tenantScope.scopeId(actor);
         boolean inhabil = !calendario.esDiaHabil(centroId, LocalDate.now());
-        return clasesDeHoy(actor, centroId).stream().map(c -> claseHoyDto(c, inhabil)).toList();
+        return clasesDeHoy(alcanceDe(actor)).stream().map(c -> claseHoyDto(c, inhabil)).toList();
     }
 
     /**
@@ -119,7 +150,7 @@ public class AsistenciaService {
     @Transactional(readOnly = true)
     public ListaClaseDto listaClase(Usuario actor, Long claseId) {
         Long centroId = tenantScope.scopeId(actor);
-        Clase c = clasesDeHoy(actor, centroId).stream().filter(x -> x.getId().equals(claseId)).findFirst()
+        Clase c = clasesDeHoy(alcanceDe(actor)).stream().filter(x -> x.getId().equals(claseId)).findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("Esa clase no es hoy o no está en tu alcance"));
         LocalDate hoy = LocalDate.now();
 
@@ -190,9 +221,13 @@ public class AsistenciaService {
      */
     @Transactional(readOnly = true)
     public OpcionesAsistenciaDto opciones(Usuario actor, Long alumnoId, Long claseIdForzada) {
-        Long centroId = tenantScope.scopeId(actor);
+        return opcionesEn(alcanceDe(actor), alumnoId, claseIdForzada);
+    }
+
+    private OpcionesAsistenciaDto opcionesEn(Alcance alcance, Long alumnoId, Long claseIdForzada) {
+        Long centroId = alcance.centroId();
         Centro centro = centroRepository.findById(centroId).orElseThrow();
-        Alumno alumno = alumnoEnAlcance(actor, centroId, alumnoId);
+        Alumno alumno = alumnoEnAlcance(alcance, alumnoId);
         List<Membresia> usables = membresiaService.usablesHoy(alumno);
         if (usables.isEmpty()) {
             return sinOpciones(alumno, membresiaService.motivoSinMembresia(alumno, null));
@@ -204,7 +239,7 @@ public class AsistenciaService {
         Map<Long, BigDecimal> saldos = new HashMap<>();
         usables.forEach(m -> saldos.put(m.getId(), pagoMembresiaService.calcularSaldo(m)));
         List<Asistencia> deHoy = asistenciaRepository.findByAlumnoIdAndFecha(alumno.getId(), hoy);
-        List<Clase> clasesHoy = clasesDeHoy(actor, centroId);
+        List<Clase> clasesHoy = clasesDeHoy(alcance);
 
         Map<Long, InscripcionClase> horariosFijos = new HashMap<>();
         inscripcionRepository.findByAlumnoIdAndActivaTrue(alumno.getId()).stream()
@@ -233,14 +268,20 @@ public class AsistenciaService {
         // Primero sus horarios fijos y reservas, luego el resto por hora.
         opciones.sort(Comparator.comparing((OpcionesAsistenciaDto.Opcion o) -> !(o.horarioFijo() || o.reservada())));
         // El acceso libre no tiene clase ni instructor: un instructor acotado solo pasa lista a sus clases.
-        if (alcanceInstructor.instructorAcotado(actor).isEmpty()) {
+        if (alcance.instructor() == null) {
             for (Disciplina d : disciplinaRepository.findByCentroIdAndActivoTrue(centroId)) {
-                if (d.getModalidad() != ModalidadDisciplina.ACCESO_LIBRE) continue;
-                List<Membresia> pagan = quienesPagan(usables, d, saldos, bloqueaAdeudo);
+                if (!d.permiteAccesoLibre()) continue;
+                // En disciplinas mixtas, los planes "por clases" no dan acceso libre.
+                List<Membresia> pagan = quienesPagan(usables, d, saldos, bloqueaAdeudo).stream()
+                        .filter(m -> !soloClases(m, d)).toList();
                 if (pagan.isEmpty()) continue;
                 boolean ya = deHoy.stream().anyMatch(a -> a.getClase() == null && a.getDisciplina() != null
                         && a.getDisciplina().getId().equals(d.getId()));
-                opciones.add(opcionLibre(d, pagan, saldos, ya, bloqueaAdeudo));
+                OpcionesAsistenciaDto.Opcion o = opcionLibre(d, pagan, saldos, ya, bloqueaAdeudo);
+                if (o.bloqueo() == null && !d.accesoLibreAbiertoA(ahora)) {
+                    o = conBloqueo(o, "El acceso libre a " + d.getNombre() + " es de " + d.horarioAccesoLibre());
+                }
+                opciones.add(o);
             }
         }
         if (opciones.isEmpty()) {
@@ -258,9 +299,13 @@ public class AsistenciaService {
      */
     @Transactional
     public AsistenciaDto registrar(Usuario actor, AsistenciaRequest request) {
-        Long centroId = tenantScope.scopeId(actor);
+        return registrarEn(alcanceDe(actor), request);
+    }
+
+    private AsistenciaDto registrarEn(Alcance alcance, AsistenciaRequest request) {
+        Long centroId = alcance.centroId();
         Centro centro = centroRepository.findById(centroId).orElseThrow();
-        Alumno alumno = alumnoEnAlcance(actor, centroId, request.alumnoId());
+        Alumno alumno = alumnoEnAlcance(alcance, request.alumnoId());
 
         Clase clase = null;
         if (request.claseId() != null) {
@@ -271,6 +316,7 @@ public class AsistenciaService {
                 throw new IllegalStateException("La clase de " + clase.getDisciplina().getNombre() + " de las "
                         + clase.getHoraInicio() + " no es hoy");
             }
+            assertClaseEnAlcance(alcance, clase);
         }
         Disciplina disciplina = clase != null ? clase.getDisciplina()
                 : request.disciplinaId() != null
@@ -278,9 +324,13 @@ public class AsistenciaService {
                                 .filter(d -> d.getCentro().getId().equals(centroId))
                                 .orElseThrow(() -> new ResourceNotFoundException("Disciplina no encontrada"))
                         : null;
-        if (clase == null && disciplina != null && disciplina.getModalidad() == ModalidadDisciplina.CLASES) {
+        if (clase == null && disciplina != null && !disciplina.permiteAccesoLibre()) {
             throw new IllegalStateException(disciplina.getNombre() + " es por clases: elige a qué clase de hoy entra");
         }
+        if (clase == null && disciplina != null && !disciplina.accesoLibreAbiertoA(LocalTime.now())) {
+            throw new IllegalStateException("El acceso libre a " + disciplina.getNombre() + " es de " + disciplina.horarioAccesoLibre());
+        }
+        final boolean accesoLibre = clase == null && disciplina != null;
 
         assertNoRegistradaHoy(alumno, clase, disciplina);
 
@@ -296,9 +346,14 @@ public class AsistenciaService {
                 throw new IllegalStateException("La membresía «" + membresia.getPlanNombreSnapshot() + "» no incluye "
                         + (disciplina != null ? disciplina.getNombre() : "esta disciplina"));
             }
+            if (accesoLibre && soloClases(membresia, disciplina)) {
+                throw new IllegalStateException("El plan «" + membresia.getPlanNombreSnapshot() + "» es por clases: elige a qué clase de "
+                        + disciplina.getNombre() + " entra");
+            }
         } else {
             membresia = membresiaService.usablesHoy(alumno).stream()
                     .filter(m -> membresiaService.cubreDisciplina(m, disciplina))
+                    .filter(m -> !accesoLibre || !soloClases(m, disciplina))
                     .findFirst()
                     .orElseThrow(() -> new IllegalStateException(membresiaService.motivoSinMembresia(alumno, disciplina)));
         }
@@ -313,7 +368,7 @@ public class AsistenciaService {
         }
 
         Asistencia a = new Asistencia();
-        if (clase != null) apartarLugar(actor, a, alumno, clase, request.modoInscripcion());
+        if (clase != null) apartarLugar(alcance, a, alumno, clase, request.modoInscripcion());
         membresiaService.descontarClase(membresia);
 
         a.setCentro(centro);
@@ -322,7 +377,8 @@ public class AsistenciaService {
         a.setClase(clase);
         a.setMembresia(membresia);
         a.setArrancoMembresia(arrancaMembresia);
-        a.setRegistradoPor(actor);
+        a.setRegistradoPor(alcance.registradoPor());
+        a.setDispositivo(alcance.dispositivo());
         return toDto(asistenciaRepository.save(a));
     }
 
@@ -343,7 +399,7 @@ public class AsistenciaService {
         Asistencia a = asistenciaRepository.findById(id)
                 .filter(x -> x.getCentro().getId().equals(centroId))
                 .orElseThrow(() -> new ResourceNotFoundException("Asistencia no encontrada"));
-        alumnoEnAlcance(actor, centroId, a.getAlumno().getId());
+        alumnoEnAlcance(alcanceDe(actor), a.getAlumno().getId());
         if (!a.getFecha().equals(LocalDate.now())) {
             throw new IllegalStateException("Solo se pueden anular las asistencias de hoy");
         }
@@ -406,7 +462,7 @@ public class AsistenciaService {
      * (modoInscripcion): con cupo, "SIEMPRE" le da ese horario fijo y "SOLO_HOY" le crea una
      * reserva solo para hoy. La clase se bloquea para que dos registros no se lleven el ultimo lugar.
      */
-    private void apartarLugar(Usuario actor, Asistencia a, Alumno alumno, Clase clase, String modo) {
+    private void apartarLugar(Alcance alcance, Asistencia a, Alumno alumno, Clase clase, String modo) {
         LocalDate hoy = LocalDate.now();
         Optional<InscripcionClase> fijo = inscripcionRepository.findFirstByAlumnoIdAndClaseIdAndActivaTrue(alumno.getId(), clase.getId())
                 .filter(i -> !i.getFechaInicio().isAfter(hoy));
@@ -434,7 +490,10 @@ public class AsistenciaService {
                     + " está llena (" + lugares(clase.getCapacidadMaxima()) + "): solo pueden entrar quienes tienen ese horario fijo o reserva");
         }
         if ("SIEMPRE".equals(modo)) {
-            a.setInscripcionCreada(inscripcionService.inscribir(actor, alumno, clase));
+            if (alcance.registradoPor() == null) {
+                throw new IllegalStateException("El cambio de horario fijo se hace en recepción");
+            }
+            a.setInscripcionCreada(inscripcionService.inscribir(alcance.registradoPor(), alumno, clase));
             return;
         }
         // Hay unique (clase, alumno, fecha): si tuvo una reserva cancelada hoy, se reutiliza.
@@ -461,23 +520,41 @@ public class AsistenciaService {
                 .filter(r -> r.getEstado() == EstadoReserva.RESERVADA);
     }
 
-    private Alumno alumnoEnAlcance(Usuario actor, Long centroId, Long alumnoId) {
+    private Alumno alumnoEnAlcance(Alcance alcance, Long alumnoId) {
+        Long centroId = alcance.centroId();
         Alumno alumno = alumnoRepository.findById(alumnoId)
                 .filter(al -> al.getCentro().getId().equals(centroId) && al.getDeletedAt() == null)
                 .orElseThrow(() -> new ResourceNotFoundException("Alumno no encontrado"));
-        var instructor = alcanceInstructor.instructorAcotado(actor);
-        if (instructor.isPresent() && !alcanceInstructor.esAlumnoDeSusClases(instructor.get(), centroId, alumno.getId())) {
+        if (alcance.instructor() != null && !alcanceInstructor.esAlumnoDeSusClases(alcance.instructor(), centroId, alumno.getId())) {
             throw new IllegalStateException(alumno.getNombre() + " no esta registrado a tus clases");
         }
         return alumno;
     }
 
-    /** Clases activas de hoy en las sucursales del actor (y, si es instructor acotado, solo las suyas). */
-    private List<Clase> clasesDeHoy(Usuario actor, Long centroId) {
+    /**
+     * Hallazgo M8: registrar aplica las mismas reglas que "opciones": clase y disciplina activas,
+     * de una sucursal del alcance y, para un instructor acotado, una de sus clases. (La ventana
+     * de horario no se exige aqui: "Pasar lista por clase" puede marcar a quien llego tarde.)
+     */
+    private static void assertClaseEnAlcance(Alcance alcance, Clase clase) {
+        if (!clase.isActivo() || !clase.getDisciplina().isActivo()) {
+            throw new IllegalStateException("La clase de " + clase.getDisciplina().getNombre() + " de las "
+                    + clase.getHoraInicio() + " ya no está activa");
+        }
+        if (alcance.sucursales() != null && !alcance.sucursales().contains(clase.getSucursal().getId())) {
+            throw new ResourceNotFoundException("Clase no encontrada");
+        }
+        if (alcance.clasesInstructor() != null && !alcance.clasesInstructor().contains(clase.getId())) {
+            throw new IllegalStateException("Solo puedes pasar lista en tus clases");
+        }
+    }
+
+    /** Clases activas de hoy en las sucursales del alcance (y, si es instructor acotado, solo las suyas). */
+    private List<Clase> clasesDeHoy(Alcance alcance) {
         DiaSemana hoy = diaDeHoy();
-        Set<Long> sucursales = tenantScope.sucursalesPermitidas(actor);
-        Set<Long> delInstructor = alcanceInstructor.instructorAcotado(actor).map(alcanceInstructor::claseIds).orElse(null);
-        return claseRepository.findByCentroIdAndActivoTrue(centroId).stream()
+        Set<Long> sucursales = alcance.sucursales();
+        Set<Long> delInstructor = alcance.clasesInstructor();
+        return claseRepository.findByCentroIdAndActivoTrue(alcance.centroId()).stream()
                 .filter(c -> c.getDiaSemana() == hoy && c.getDisciplina().isActivo())
                 .filter(c -> sucursales == null || sucursales.contains(c.getSucursal().getId()))
                 .filter(c -> delInstructor == null || delInstructor.contains(c.getId()))
@@ -535,6 +612,11 @@ public class AsistenciaService {
         return new OpcionesAsistenciaDto.Opcion(o.claseId(), o.disciplinaId(), o.disciplinaNombre(), o.accesoLibre(), o.diaSemana(),
                 o.horaInicio(), o.horaFin(), o.sucursalNombre(), o.instructorNombre(), o.membresias(), o.yaRegistrada(), bloqueo,
                 o.horarioFijo(), o.reservada(), o.requiereInscripcion(), o.lugaresDisponibles(), o.capacidad());
+    }
+
+    /** En una disciplina mixta, un plan "por clases" no da acceso libre (MembresiaPlan#requiereClase). */
+    private static boolean soloClases(Membresia m, Disciplina d) {
+        return d != null && d.getModalidad() == ModalidadDisciplina.MIXTA && m.getPlan() != null && m.getPlan().isRequiereClase();
     }
 
     private OpcionesAsistenciaDto.Opcion opcionLibre(Disciplina d, List<Membresia> pagan, Map<Long, BigDecimal> saldos,

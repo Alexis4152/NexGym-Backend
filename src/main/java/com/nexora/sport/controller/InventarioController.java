@@ -57,8 +57,9 @@ public class InventarioController {
 
     @GetMapping("/articulos/por-codigo/{codigoBarras}")
     public ApiResponse<ArticuloInventarioDto> buscarPorCodigoBarras(@AuthenticationPrincipal Usuario actor,
-                                                                     @PathVariable String codigoBarras) {
-        return ApiResponse.ok(inventarioService.buscarPorCodigoBarras(actor, codigoBarras));
+                                                                     @PathVariable String codigoBarras,
+                                                                     @RequestParam(required = false) Long sucursalId) {
+        return ApiResponse.ok(inventarioService.buscarPorCodigoBarras(actor, codigoBarras, sucursalId));
     }
 
     @GetMapping("/articulos/otras-sucursales")

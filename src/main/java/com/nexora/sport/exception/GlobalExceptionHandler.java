@@ -43,6 +43,12 @@ public class GlobalExceptionHandler {
         return palabras.isEmpty() ? "Dato" : Character.toUpperCase(palabras.charAt(0)) + palabras.substring(1);
     }
 
+    /** Pantalla de kiosco con token revocado o reemplazado: debe volver a vincularse. */
+    @ExceptionHandler(com.nexora.sport.service.DispositivoAccesoService.DispositivoNoVinculadoException.class)
+    public ResponseEntity<ApiResponse<Void>> handleKioscoNoVinculado(RuntimeException ex) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.error(ex.getMessage()));
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleNotFound(ResourceNotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.error(ex.getMessage()));

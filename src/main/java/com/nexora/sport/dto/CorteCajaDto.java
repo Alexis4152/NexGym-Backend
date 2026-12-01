@@ -44,6 +44,7 @@ public record CorteCajaDto(
         BigDecimal totalRetiros,
         BigDecimal totalReembolsos,
         BigDecimal totalPrestamosSalida,
+        BigDecimal totalDevoluciones,
         // ---- arqueo de cierre
         BigDecimal montoContado,
         BigDecimal diferenciaEfectivo,
@@ -62,5 +63,11 @@ public record CorteCajaDto(
         LocalDateTime arqueoResueltoEn,
         String notaResolucionArqueo,
         /** Diferencia real del turno (ver CorteCaja#getDiferenciaEfectivaArqueo). */
-        BigDecimal diferenciaEfectivaArqueo
+        BigDecimal diferenciaEfectivaArqueo,
+        /** Sucursal de la caja del corte: el POS vende el inventario de esa sucursal. */
+        Long cajaSucursalId,
+        BigDecimal ventasCredito,
+        BigDecimal abonosCreditoEfectivo,
+        BigDecimal abonosCreditoTarjeta,
+        BigDecimal abonosCreditoTransferencia
 ) {}

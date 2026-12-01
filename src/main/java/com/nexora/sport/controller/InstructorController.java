@@ -60,19 +60,19 @@ public class InstructorController {
     }
 
     @GetMapping("/{id}/documentos")
-    public ApiResponse<List<DocumentoInstructorDto>> listarDocumentos(@PathVariable Long id) {
-        return ApiResponse.ok(documentoInstructorService.listar(id));
+    public ApiResponse<List<DocumentoInstructorDto>> listarDocumentos(@AuthenticationPrincipal Usuario actor, @PathVariable Long id) {
+        return ApiResponse.ok(documentoInstructorService.listar(actor, id));
     }
 
     @PostMapping("/{id}/documentos")
-    public ApiResponse<DocumentoInstructorDto> subirDocumento(@PathVariable Long id,
+    public ApiResponse<DocumentoInstructorDto> subirDocumento(@AuthenticationPrincipal Usuario actor, @PathVariable Long id,
                                                                @RequestParam("file") MultipartFile file) {
-        return ApiResponse.ok("Documento subido", documentoInstructorService.subir(id, file));
+        return ApiResponse.ok("Documento subido", documentoInstructorService.subir(actor, id, file));
     }
 
     @DeleteMapping("/{id}/documentos/{documentoId}")
-    public ApiResponse<Void> eliminarDocumento(@PathVariable Long id, @PathVariable Long documentoId) {
-        documentoInstructorService.eliminar(id, documentoId);
+    public ApiResponse<Void> eliminarDocumento(@AuthenticationPrincipal Usuario actor, @PathVariable Long id, @PathVariable Long documentoId) {
+        documentoInstructorService.eliminar(actor, id, documentoId);
         return ApiResponse.ok("Documento eliminado", null);
     }
 }

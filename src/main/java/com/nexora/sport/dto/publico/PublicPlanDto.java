@@ -17,5 +17,6 @@ public record PublicPlanDto(
         boolean permiteAbonos,
         Integer limiteAlumnos,
         Integer cupoDisponible,
-        List<String> disciplinaNombres
+        List<String> disciplinaNombres,
+        String imagenUrl
 ) {}

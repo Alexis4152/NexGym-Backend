@@ -134,6 +134,15 @@ public class Centro {
     @Column(name = "reporte_caja_al_dueno", nullable = false, columnDefinition = "boolean default true")
     private boolean reporteCajaAlDueno = true;
 
+    /** Modulo de creditos (fiado): el POS puede vender a credito a un alumno y en Ventas y
+     * tienda aparece "Creditos" para cobrar. Apagado por default; cada centro decide. */
+    @Column(name = "creditos_activo", nullable = false, columnDefinition = "boolean default false")
+    private boolean creditosActivo = false;
+
+    /** Deuda maxima por alumno; null = sin limite. */
+    @Column(name = "credito_limite_alumno", precision = 12, scale = 2)
+    private java.math.BigDecimal creditoLimiteAlumno;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 }

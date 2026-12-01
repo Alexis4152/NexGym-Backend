@@ -15,6 +15,13 @@ import java.util.Collection;
 import java.util.List;
 
 public interface VentaRepository extends JpaRepository<Venta, Long> {
+
+    /** Cobros con tarjeta/transferencia de OTROS turnos que el cajero cancelo durante su turno (informativo en su corte). */
+    @Query("select v from Venta v where v.estado = com.nexora.sport.model.EstadoVenta.CANCELADA and v.canceladaPor.id = :usuarioId " +
+           "and v.canceladaEn >= :desde and v.canceladaEn <= :hasta and v.corteCaja.id <> :corteId " +
+           "and v.metodoPago <> com.nexora.sport.model.MetodoPago.EFECTIVO order by v.canceladaEn")
+    List<Venta> canceladasNoEfectivoEnTurno(@Param("usuarioId") Long usuarioId, @Param("corteId") Long corteId,
+                                            @Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
     List<Venta> findByCorteCajaId(Long corteCajaId);
     Page<Venta> findByCentroIdOrderByCreatedAtDesc(Long centroId, Pageable pageable);
 

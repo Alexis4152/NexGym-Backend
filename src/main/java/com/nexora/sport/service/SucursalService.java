@@ -64,6 +64,13 @@ public class SucursalService {
         return sucursalRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Sucursal no encontrada"));
     }
 
+    /** Solo sucursales del centro de quien opera (hallazgo C1). */
+    private Sucursal buscarDelCentro(Usuario actor, Long id) {
+        Sucursal s = buscar(id);
+        AlcanceCentro.exigir(s.getCentro(), tenantScope.scopeId(actor), "Sucursal no encontrada");
+        return s;
+    }
+
     /** Crear/editar/desactivar sucursales es exclusivo del Dueno del negocio (SUPERVISOR)
      * o de la plataforma (SUPER_ADMIN) -- un Admin/encargado de sucursal NUNCA puede
      * activar, desactivar ni editar nada de ninguna sucursal, ni siquiera la suya. */
@@ -85,7 +92,7 @@ public class SucursalService {
     @Transactional
     public SucursalDto actualizar(Usuario actor, Long id, SucursalRequest request) {
         assertPuedeAdministrarSucursales(actor);
-        Sucursal s = buscar(id);
+        Sucursal s = buscarDelCentro(actor, id);
         aplicar(s, request);
         return toDto(sucursalRepository.save(s));
     }
@@ -93,7 +100,7 @@ public class SucursalService {
     @Transactional
     public void desactivar(Usuario actor, Long id) {
         assertPuedeAdministrarSucursales(actor);
-        Sucursal s = buscar(id);
+        Sucursal s = buscarDelCentro(actor, id);
         s.setActivo(false);
         sucursalRepository.save(s);
     }

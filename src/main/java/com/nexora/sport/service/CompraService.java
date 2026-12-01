@@ -49,7 +49,7 @@ public class CompraService {
         return PageResponse.of(compraRepository.findByCentroId(tenantScope.scopeId(actor), pageable), this::toDto);
     }
 
-    public Compra buscar(Long id) {
+    private Compra buscar(Long id) {
         return compraRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Compra no encontrada"));
     }
 
@@ -58,6 +58,7 @@ public class CompraService {
         Long centroId = tenantScope.scopeId(actor);
         Proveedor proveedor = proveedorRepository.findById(request.proveedorId())
                 .orElseThrow(() -> new ResourceNotFoundException("Proveedor no encontrado"));
+        AlcanceCentro.exigir(proveedor.getCentro(), centroId, "Proveedor no encontrado");
 
         Compra compra = new Compra();
         compra.setCentro(centroRepository.getReferenceById(centroId));
@@ -70,7 +71,13 @@ public class CompraService {
         for (var itemReq : request.items()) {
             CompraItem item = new CompraItem();
             item.setCompra(compra);
-            item.setArticulo(itemReq.articuloId() != null ? articuloRepository.getReferenceById(itemReq.articuloId()) : null);
+            ArticuloInventario articulo = null;
+            if (itemReq.articuloId() != null) {
+                articulo = articuloRepository.findById(itemReq.articuloId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Articulo no encontrado"));
+                AlcanceCentro.exigir(articulo.getCentro(), centroId, "Articulo no encontrado");
+            }
+            item.setArticulo(articulo);
             item.setDescripcion(itemReq.descripcion());
             item.setCantidad(itemReq.cantidad());
             item.setCostoUnitario(itemReq.costoUnitario());
@@ -85,6 +92,7 @@ public class CompraService {
     public CompraDto marcarRealizada(Long id, Usuario actor) {
         // Bloqueo de la compra: marcarla "realizada" dos veces a la vez sumaria el stock doble.
         Compra compra = bloqueoFilas.bloquear(Compra.class, id, "Compra no encontrada");
+        AlcanceCentro.exigir(compra.getCentro(), tenantScope.scopeId(actor), "Compra no encontrada");
         if (compra.getEstado() == EstadoCompra.REALIZADA) return toDto(compra);
         compra.setEstado(EstadoCompra.REALIZADA);
         compra.setFechaRealizada(LocalDate.now());

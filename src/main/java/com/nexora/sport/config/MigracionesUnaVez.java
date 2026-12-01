@@ -98,6 +98,25 @@ public class MigracionesUnaVez implements CommandLineRunner {
         // Enlace personal "Mis clases" (Alumno#tokenMisClases) para los alumnos que ya existian.
         aplicar("2026-11-token-mis-clases",
                 "update alumnos set token_mis_clases = gen_random_uuid()::text where token_mis_clases is null");
+
+        permisosCreditos();
+
+        // Instalaciones que ya tenian direccion propia la conservan; las demas usan la de su sucursal.
+        aplicar("2026-11-lugares-direccion-sucursal",
+                "update lugares set usa_direccion_sucursal = false where direccion is not null and trim(direccion) <> ''");
+    }
+
+    private void permisosCreditos() {
+        // Dueños y encargados: todo el modulo. Quien ya puede vender: tambien dar credito (el
+        // modulo solo funciona si el centro lo activa en su configuracion).
+        aplicar("2026-11-permisos-creditos",
+                "insert into role_permisos (role_id, permiso) " +
+                "select r.id, p.permiso from roles r cross join (values ('CREDITOS_VER'), ('CREDITOS_OTORGAR'), ('CREDITOS_COBRAR')) as p(permiso) " +
+                "where r.nivel in ('SUPERVISOR', 'ADMIN') " +
+                "and not exists (select 1 from role_permisos rp where rp.role_id = r.id and rp.permiso = p.permiso); " +
+                "insert into role_permisos (role_id, permiso) " +
+                "select distinct rp.role_id, 'CREDITOS_OTORGAR' from role_permisos rp where rp.permiso = 'VENTAS_CREAR' " +
+                "and not exists (select 1 from role_permisos x where x.role_id = rp.role_id and x.permiso = 'CREDITOS_OTORGAR')");
     }
 
     private void aplicar(String clave, String sql) {

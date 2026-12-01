@@ -92,6 +92,14 @@ public class TicketPdfService {
                 document.add(filaTotal("Impuestos", venta.getImpuesto(), FONT_BODY));
             }
             document.add(filaTotal("TOTAL", venta.getTotal(), FONT_TOTAL));
+            if (venta.getMetodoPago() == MetodoPago.CREDITO && venta.getCreditoSaldoDespues() != null) {
+                document.add(filaTotal("Debía", venta.getCreditoSaldoAnterior(), FONT_BODY));
+                document.add(filaTotal("Esta compra", venta.getTotal(), FONT_BODY));
+                if (venta.getCreditoAbono() != null && venta.getCreditoAbono().signum() > 0) {
+                    document.add(filaTotal("Deja (" + metodoPagoEs(venta.getCreditoMetodoAbono()).toLowerCase() + ")", venta.getCreditoAbono().negate(), FONT_BODY));
+                }
+                document.add(filaTotal("Debe ahora", venta.getCreditoSaldoDespues(), FONT_TOTAL));
+            }
             if (venta.getMontoRecibido() != null) {
                 document.add(filaTotal("Recibido", venta.getMontoRecibido(), FONT_BODY));
                 document.add(filaTotal("Cambio", venta.getCambio(), FONT_BODY));
@@ -158,6 +166,7 @@ public class TicketPdfService {
             case TARJETA -> "Tarjeta";
             case TRANSFERENCIA -> "Transferencia";
             case OTRO -> "Otro";
+            case CREDITO -> "Crédito";
         };
     }
 }

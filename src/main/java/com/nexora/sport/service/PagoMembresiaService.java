@@ -33,12 +33,14 @@ public class PagoMembresiaService {
     private final NotificacionService notificacionService;
     private final MovimientoFinancieroRepository movimientoFinancieroRepository;
     private final CorteCajaRepository corteCajaRepository;
+    private final CancelacionEnCaja cancelacionEnCaja;
 
     public PagoMembresiaService(PagoMembresiaRepository pagoMembresiaRepository, MembresiaRepository membresiaRepository,
                                  CajaService cajaService, TenantScope tenantScope, NotificacionService notificacionService,
                                  MovimientoFinancieroRepository movimientoFinancieroRepository,
-                                 CorteCajaRepository corteCajaRepository) {
+                                 CorteCajaRepository corteCajaRepository, CancelacionEnCaja cancelacionEnCaja) {
         this.corteCajaRepository = corteCajaRepository;
+        this.cancelacionEnCaja = cancelacionEnCaja;
         this.pagoMembresiaRepository = pagoMembresiaRepository;
         this.membresiaRepository = membresiaRepository;
         this.cajaService = cajaService;
@@ -181,6 +183,9 @@ public class PagoMembresiaService {
         if (pago.getEstado() == EstadoPago.CANCELADO) {
             throw new IllegalStateException("Este pago ya esta cancelado");
         }
+        cancelacionEnCaja.aplicar(pago.getCorteCaja(), pago.getMetodoPago(), pago.getMonto(),
+                "Devolución pago de membresía #" + pago.getId() + " · " + m.getAlumno().getNombre(),
+                actor, null, pago.getId());
         pago.setEstado(EstadoPago.CANCELADO);
         pago.setMotivoCancelacion(motivo);
         pago.setCanceladoEn(LocalDateTime.now());

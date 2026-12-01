@@ -9,10 +9,11 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
 /**
- * Movimiento de efectivo en un corte abierto, o con la caja cerrada (solo RETIRO/FONDO, solo
- * administradores). Campos por tipo:
- *  - GASTO: concepto + categoriaId (categoria de EGRESO del libro de Caja); comprobante opcional.
- *  - RETIRO: destino; personaId opcional (default: quien registra).
+ * Movimiento de efectivo en un corte abierto, o con la caja cerrada (un administrador: RETIRO,
+ * FONDO o GASTO; un cajero, al recibir la caja: solo GASTO o RETIRO). Campos por tipo:
+ *  - GASTO: concepto + categoriaId (categoria de EGRESO del libro de Caja); comprobante y
+ *    personaId (quien hizo el gasto) opcionales.
+ *  - RETIRO: destino (OTRO pide destinoOtro); personaId opcional (default: quien registra).
  *  - FONDO: concepto opcional.
  *  - PRESTAMO_SALIDA / PRESTAMO_ENTRADA: cajaContraparteId.
  *  - APORTE: personaId (quien puso el dinero) + concepto; genera un Reembolso pendiente.
@@ -30,5 +31,6 @@ public record MovimientoEfectivoRequest(
         Long cajaContraparteId,
         Long categoriaId,
         @PositiveOrZero @DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2) @Digits(integer = Limites.DINERO_12_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal restanteContado,
-        Long reembolsoId
+        Long reembolsoId,
+        @Size(max = 100, message = "El destino no puede tener más de 100 caracteres") String destinoOtro
 ) {}

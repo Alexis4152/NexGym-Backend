@@ -56,8 +56,15 @@ public class LugarService {
                 .map(this::toDto).toList();
     }
 
-    public Lugar buscar(Long id) {
+    private Lugar buscar(Long id) {
         return lugarRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Lugar no encontrado"));
+    }
+
+    /** Solo registros del centro de quien opera (hallazgo C1). */
+    private Lugar buscarDelCentro(Usuario actor, Long id) {
+        Lugar r = buscar(id);
+        AlcanceCentro.exigir(r.getCentro(), tenantScope.scopeId(actor), "Lugar no encontrado");
+        return r;
     }
 
     @Transactional
@@ -69,15 +76,15 @@ public class LugarService {
     }
 
     @Transactional
-    public LugarDto actualizar(Long id, LugarRequest request) {
-        Lugar l = buscar(id);
+    public LugarDto actualizar(Usuario actor, Long id, LugarRequest request) {
+        Lugar l = buscarDelCentro(actor, id);
         aplicar(l, request);
         return toDto(lugarRepository.save(l));
     }
 
     @Transactional
-    public void desactivar(Long id) {
-        Lugar l = buscar(id);
+    public void desactivar(Usuario actor, Long id) {
+        Lugar l = buscarDelCentro(actor, id);
         l.setActivo(false);
         lugarRepository.save(l);
     }
@@ -86,15 +93,30 @@ public class LugarService {
         // Bloquear la sucursal serializa altas/ediciones simultaneas de sus instalaciones: sin
         // esto, dos personas guardando "Edificio A" al mismo tiempo pasarian ambas la validacion.
         Sucursal sucursal = bloqueoFilas.bloquear(Sucursal.class, request.sucursalId(), "Sucursal no encontrada");
+        Long centroId = l.getCentro().getId();
+        AlcanceCentro.exigir(sucursal.getCentro(), centroId, "Sucursal no encontrada");
         validarNoDuplicado(l.getId(), sucursal.getId(), request);
         l.setSucursal(sucursal);
         l.setNombre(request.nombre());
-        l.setDireccion(request.direccion());
+        boolean mismaSucursal = request.usaDireccionSucursal() == null || request.usaDireccionSucursal();
+        l.setUsaDireccionSucursal(mismaSucursal);
+        l.setDireccion(mismaSucursal ? null : blankToNull(request.direccion()));
+        if (!mismaSucursal && l.getDireccion() == null) {
+            throw new FieldConflictException("direccion", "Escribe la dirección de la instalación o elige el domicilio de la sucursal");
+        }
+        l.setIndicacion(blankToNull(request.indicacion()));
         l.setNotas(request.notas());
         l.setCapacidadMaxima(request.capacidadMaxima());
-        Set<Disciplina> disciplinas = request.disciplinaIds() == null ? Set.of()
-                : request.disciplinaIds().stream().map(disciplinaRepository::getReferenceById).collect(Collectors.toSet());
-        l.setDisciplinas(new HashSet<>(disciplinas));
+        Set<Disciplina> disciplinas = new HashSet<>();
+        if (request.disciplinaIds() != null) {
+            for (Long disciplinaId : request.disciplinaIds()) {
+                Disciplina d = disciplinaRepository.findById(disciplinaId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Disciplina no encontrada"));
+                AlcanceCentro.exigir(d.getCentro(), centroId, "Disciplina no encontrada");
+                disciplinas.add(d);
+            }
+        }
+        l.setDisciplinas(disciplinas);
     }
 
     /** En una misma sucursal no puede haber dos instalaciones activas con el mismo nombre ni con la
@@ -102,18 +124,24 @@ public class LugarService {
      * "edificio  a" y "Edifício A" son la misma). */
     private void validarNoDuplicado(Long idActual, Long sucursalId, LugarRequest request) {
         String nombre = normalizar(request.nombre());
-        String direccion = normalizar(request.direccion());
+        // Con el domicilio de la sucursal varias instalaciones comparten direccion: ahi no aplica.
+        boolean mismaSucursal = request.usaDireccionSucursal() == null || request.usaDireccionSucursal();
+        String direccion = mismaSucursal ? "" : normalizar(request.direccion());
         for (Lugar otro : lugarRepository.findBySucursalIdAndActivoTrue(sucursalId)) {
             if (otro.getId().equals(idActual)) continue;
             if (nombre.equals(normalizar(otro.getNombre()))) {
                 throw new FieldConflictException("nombre",
                         "Ya existe la instalacion \"" + otro.getNombre() + "\" en esta sucursal. Usa un nombre diferente.");
             }
-            if (!direccion.isEmpty() && direccion.equals(normalizar(otro.getDireccion()))) {
+            if (!direccion.isEmpty() && !otro.isUsaDireccionSucursal() && direccion.equals(normalizar(otro.getDireccion()))) {
                 throw new FieldConflictException("direccion",
                         "La instalacion \"" + otro.getNombre() + "\" ya tiene esa direccion. Usa una direccion diferente.");
             }
         }
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
     }
 
     private static String normalizar(String s) {
@@ -127,7 +155,8 @@ public class LugarService {
                 l.getId(), l.getSucursal().getId(), l.getSucursal().getNombre(),
                 l.getNombre(), l.getDireccion(), l.getNotas(), l.getCapacidadMaxima(), l.isActivo(),
                 l.getDisciplinas().stream().map(Disciplina::getId).collect(Collectors.toSet()),
-                l.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet())
+                l.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet()),
+                l.isUsaDireccionSucursal(), l.getIndicacion(), l.getSucursal().getDireccion(), l.ubicacion()
         );
     }
 }

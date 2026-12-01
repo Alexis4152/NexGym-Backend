@@ -60,6 +60,10 @@ public class MovimientoEfectivo {
     @Column(length = 15)
     private DestinoRetiro destino;
 
+    /** Destino escrito a mano cuando destino es OTRO. */
+    @Column(name = "destino_otro", length = 100)
+    private String destinoOtro;
+
     @Column(length = 100)
     private String referencia;
 
@@ -102,4 +106,11 @@ public class MovimientoEfectivo {
 
     @Column(name = "faltante_id")
     private Long faltanteId;
+
+    /** DEVOLUCION: la venta o el pago de membresia que se devolvio (para ver sus productos en el corte). */
+    @Column(name = "venta_id")
+    private Long ventaId;
+
+    @Column(name = "pago_membresia_id")
+    private Long pagoMembresiaId;
 }

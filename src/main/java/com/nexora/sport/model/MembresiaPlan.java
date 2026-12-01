@@ -83,6 +83,15 @@ public class MembresiaPlan {
     @Column(nullable = false)
     private boolean activo = true;
 
+    /** Imagen opcional del plan (POS, catalogo publico), servida por /uploads. */
+    @Column(name = "imagen_url", length = 300)
+    private String imagenUrl;
+
+    /** En disciplinas MIXTAS (acceso libre y clases): true = el plan es por clases (hay que
+     * asignarle su clase, sin acceso libre); false = acceso libre en el horario de la disciplina. */
+    @Column(name = "requiere_clase", nullable = false, columnDefinition = "boolean default false")
+    private boolean requiereClase = false;
+
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
             name = "membresia_plan_disciplinas",
