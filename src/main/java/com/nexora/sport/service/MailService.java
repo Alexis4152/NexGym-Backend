@@ -64,7 +64,7 @@ public class MailService {
             return;
         }
         try {
-            enviar(cfg, remitente, to, subject, body, null, null);
+            enviar(cfg, remitente, to, subject, body, null, null, null);
         } catch (Exception e) {
             log.warn("No se pudo enviar correo a {}: {}", to, e.getMessage());
         }
@@ -91,7 +91,31 @@ public class MailService {
             throw new IllegalStateException("No hay una cuenta de correo configurada (Correo del sistema)");
         }
         try {
-            enviar(cfg, remitente, to, subject, body, null, null);
+            enviar(cfg, remitente, to, subject, body, null, null, null);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Como {@link #sendSync(Remitente, String, String, String)} pero con version HTML: el
+     * cliente de correo muestra el HTML y, si no puede, el texto plano.
+     */
+    public void sendSyncHtml(Remitente remitente, String to, String subject, String texto, String html) {
+        if (to == null || to.isBlank()) {
+            throw new IllegalArgumentException("Destinatario vacio");
+        }
+        MailConfig cfg = mailConfigService.getEntity();
+        if (!cfg.isEnabled()) {
+            throw new IllegalStateException("El envio de correo esta deshabilitado (Correo del sistema)");
+        }
+        if (!listo(cfg)) {
+            throw new IllegalStateException("No hay una cuenta de correo configurada (Correo del sistema)");
+        }
+        try {
+            enviar(cfg, remitente, to, subject, texto, html, null, null);
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
@@ -109,7 +133,7 @@ public class MailService {
             return;
         }
         try {
-            enviar(cfg, remitente, to, subject, body, nombreArchivo, adjunto);
+            enviar(cfg, remitente, to, subject, body, null, nombreArchivo, adjunto);
         } catch (Exception e) {
             log.warn("No se pudo enviar correo con adjunto a {}: {}", to, e.getMessage());
         }
@@ -122,7 +146,7 @@ public class MailService {
     }
 
     private void enviar(MailConfig cfg, Remitente remitente, String to, String subject, String body,
-                        String nombreArchivo, byte[] adjunto) throws Exception {
+                        String html, String nombreArchivo, byte[] adjunto) throws Exception {
         JavaMailSenderImpl sender = new JavaMailSenderImpl();
         sender.setHost(cfg.getSmtpHost());
         sender.setPort(cfg.getSmtpPort());
@@ -138,7 +162,7 @@ public class MailService {
         props.put("mail.smtp.writetimeout", "15000");
 
         MimeMessage message = sender.createMimeMessage();
-        boolean multipart = adjunto != null;
+        boolean multipart = adjunto != null || html != null;
         MimeMessageHelper helper = new MimeMessageHelper(message, multipart, "UTF-8");
         String nombreVisible = remitente != null && remitente.nombre() != null && !remitente.nombre().isBlank()
                 ? remitente.nombre() : NOMBRE_REMITENTE;
@@ -153,8 +177,9 @@ public class MailService {
         }
         helper.setTo(to);
         helper.setSubject(subject);
-        helper.setText(body);
-        if (multipart) {
+        if (html != null) helper.setText(body, html);
+        else helper.setText(body);
+        if (adjunto != null) {
             helper.addAttachment(nombreArchivo, new ByteArrayResource(adjunto));
         }
         sender.send(message);

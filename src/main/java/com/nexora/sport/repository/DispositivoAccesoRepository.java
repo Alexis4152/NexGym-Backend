@@ -10,4 +10,8 @@ public interface DispositivoAccesoRepository extends JpaRepository<DispositivoAc
     List<DispositivoAcceso> findByCentroIdOrderByNombre(Long centroId);
     Optional<DispositivoAcceso> findByTokenHashAndActivoTrue(String tokenHash);
     Optional<DispositivoAcceso> findByCodigoVinculacionAndActivoTrue(String codigo);
+
+    Optional<DispositivoAcceso> findByEnlace(String enlace);
+
+    Optional<DispositivoAcceso> findByEnlaceAndActivoTrue(String enlace);
 }

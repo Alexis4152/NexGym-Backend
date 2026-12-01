@@ -29,9 +29,15 @@ public class KioscoController {
         this.kioscoService = kioscoService;
     }
 
+    /** Marca de una pantalla por su enlace (p. ej. /plaza), para mostrarla antes de vincular. */
+    @GetMapping("/pantalla/{enlace}")
+    public ApiResponse<com.nexora.sport.dto.KioscoDtos.PantallaDto> pantalla(@PathVariable String enlace) {
+        return ApiResponse.ok(dispositivoService.pantalla(enlace));
+    }
+
     @PostMapping("/vincular")
     public ApiResponse<VinculacionDto> vincular(@Valid @RequestBody VincularRequest request) {
-        return ApiResponse.ok("Dispositivo vinculado", dispositivoService.vincular(request.codigo()));
+        return ApiResponse.ok("Dispositivo vinculado", dispositivoService.vincular(request.codigo(), request.enlace()));
     }
 
     @GetMapping("/info")

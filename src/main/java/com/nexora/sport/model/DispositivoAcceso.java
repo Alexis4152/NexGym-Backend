@@ -35,6 +35,10 @@ public class DispositivoAcceso {
     @Column(nullable = false, length = 80)
     private String nombre;
 
+    /** Enlace propio de la pantalla: https://sistema/{enlace} (p. ej. "plaza"). Unico en todo el sistema. */
+    @Column(unique = true, length = 40)
+    private String enlace;
+
     /** Que controla: hoy solo la pantalla; TORNIQUETE queda listo para cuando se integre uno. */
     @Enumerated(EnumType.STRING)
     @Column(name = "tipo_control", nullable = false, length = 20)

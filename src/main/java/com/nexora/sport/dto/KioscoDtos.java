@@ -20,7 +20,9 @@ public final class KioscoDtos {
             @NotBlank @Size(max = 80) String nombre,
             @NotNull Long sucursalId,
             String tipoControl,
-            String modoLectura
+            String modoLectura,
+            /** Enlace propio (p. ej. "plaza"); vacio = se toma del nombre de la sucursal. */
+            @Size(max = 60) String enlace
     ) {}
 
     /**
@@ -39,10 +41,16 @@ public final class KioscoDtos {
             LocalDateTime ultimoUso,
             boolean activo,
             String codigoVinculacion,
-            LocalDateTime codigoExpiraEn
+            LocalDateTime codigoExpiraEn,
+            String enlace
     ) {}
 
-    public record VincularRequest(@NotBlank @Size(max = 20) String codigo) {}
+    /** enlace: el de la pagina donde se abrio la pantalla; el codigo tiene que ser de esa pantalla. */
+    public record VincularRequest(@NotBlank @Size(max = 20) String codigo, @Size(max = 60) String enlace) {}
+
+    /** Lo publico de una pantalla, para mostrar su marca antes de vincularla (sin nada sensible). */
+    public record PantallaDto(String enlace, String dispositivoNombre, String sucursalNombre, String centroNombre,
+                              String logoUrl, String colorPrimario) {}
 
     /** Lo que la pantalla necesita para mostrarse (nombre del centro, logo, sucursal, como lee el QR). */
     public record InfoDto(
@@ -52,7 +60,8 @@ public final class KioscoDtos {
             String logoUrl,
             String modoLectura,
             /** Color de marca del centro (#RRGGBB): la pantalla se pinta con el. */
-            String colorPrimario
+            String colorPrimario,
+            String enlace
     ) {}
 
     /** El token se entrega UNA sola vez, al vincular; la pantalla lo guarda. */

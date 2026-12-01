@@ -50,12 +50,15 @@ public class UsuarioService {
     private final InstructorRepository instructorRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final String entorno;
+    private final String frontendUrl;
 
     public UsuarioService(UsuarioRepository usuarioRepository, RolRepository rolRepository,
                            CentroRepository centroRepository, SucursalRepository sucursalRepository,
                            PasswordEncoder passwordEncoder, MailService mailService, TenantScope tenantScope,
                            InstructorRepository instructorRepository, RefreshTokenRepository refreshTokenRepository,
-                           @Value("${app.env:dev}") String entorno) {
+                           @Value("${app.env:dev}") String entorno,
+                           @Value("${app.frontend.url}") String frontendUrl) {
+        this.frontendUrl = frontendUrl.replaceAll("/+$", "");
         this.instructorRepository = instructorRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.entorno = entorno;
@@ -157,12 +160,15 @@ public class UsuarioService {
     }
 
     private void mandarCorreoAcceso(Usuario usuario, String tempPassword) {
-        String nombreCentro = usuario.getCentro().getNombre();
-        mailService.sendSync(usuario.getEmail(), "Tu acceso a " + nombreCentro + " (NexoraSport)",
-                "Se creo una cuenta para ti en " + nombreCentro + ".\n\n" +
-                        "Usuario: " + usuario.getEmail() +
-                        "\nContrasena temporal: " + tempPassword +
-                        "\n\nDeberas cambiarla al iniciar sesion por primera vez.");
+        var centro = usuario.getCentro();
+        CorreoAcceso.Correo correo = CorreoAcceso.armar(new CorreoAcceso.Datos(
+                usuario.getNombre(), usuario.getEmail(),
+                usuario.getRol() == null ? null : usuario.getRol().getNombre(), tempPassword,
+                centro.getNombre(), centro.getColorPrimario(), centro.getLogoUrl(),
+                centro.getTelefono(), centro.getEmailContacto(), frontendUrl));
+        // Sale con el nombre del centro y "Responder a" su correo de contacto.
+        mailService.sendSyncHtml(MailService.Remitente.de(centro), usuario.getEmail(),
+                correo.asunto(), correo.texto(), correo.html());
     }
 
     /** Rol de sistema que recibe la cuenta de un instructor (ver RolService#seedRolesPorDefecto). */

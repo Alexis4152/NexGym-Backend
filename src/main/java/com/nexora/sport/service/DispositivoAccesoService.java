@@ -100,6 +100,7 @@ public class DispositivoAccesoService {
         d.setTokenHash(null);
         d.setCodigoVinculacion(null);
         d.setCodigoExpiraEn(null);
+        d.setEnlace(null); // el enlace queda libre para otra pantalla
         dispositivoRepository.save(d);
     }
 
@@ -108,10 +109,20 @@ public class DispositivoAccesoService {
     /** La pantalla canjea el codigo por su token. El codigo deja de servir. */
     @Transactional
     public VinculacionDto vincular(String codigo) {
+        return vincular(codigo, null);
+    }
+
+    /** Con enlace (la pagina donde se abrio), el codigo tiene que ser de esa misma pantalla. */
+    @Transactional
+    public VinculacionDto vincular(String codigo, String enlace) {
         String limpio = codigo == null ? "" : codigo.trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
         DispositivoAcceso d = dispositivoRepository.findByCodigoVinculacionAndActivoTrue(limpio)
                 .filter(x -> x.getCodigoExpiraEn() != null && x.getCodigoExpiraEn().isAfter(LocalDateTime.now()))
                 .orElseThrow(() -> new IllegalArgumentException("Código inválido o vencido. Pide uno nuevo en el sistema."));
+        if (enlace != null && !enlace.isBlank() && !enlace.trim().equalsIgnoreCase(d.getEnlace())) {
+            throw new IllegalArgumentException("Ese código es de otra pantalla («" + d.getNombre() + "»). "
+                    + "Ábrela en su enlace o pide el código de esta pantalla.");
+        }
         String token = PasswordGenerator.generateToken();
         d.setTokenHash(hash(token));
         d.setCodigoVinculacion(null);
@@ -134,7 +145,17 @@ public class DispositivoAccesoService {
 
     public InfoDto info(DispositivoAcceso d) {
         return new InfoDto(d.getNombre(), d.getSucursal().getNombre(), d.getCentro().getNombre(), d.getCentro().getLogoUrl(),
-                d.getModoLectura().name(), d.getCentro().getColorPrimario());
+                d.getModoLectura().name(), d.getCentro().getColorPrimario(), d.getEnlace());
+    }
+
+    /** Marca de una pantalla activa por su enlace (antes de vincularla). */
+    @Transactional(readOnly = true)
+    public com.nexora.sport.dto.KioscoDtos.PantallaDto pantalla(String enlace) {
+        DispositivoAcceso d = dispositivoRepository.findByEnlaceAndActivoTrue(EnlacePantalla.normalizar(enlace))
+                .filter(x -> x.getCentro().isActivo() && x.getSucursal().isActivo())
+                .orElseThrow(() -> new ResourceNotFoundException("Esta pantalla de acceso no existe"));
+        return new com.nexora.sport.dto.KioscoDtos.PantallaDto(d.getEnlace(), d.getNombre(), d.getSucursal().getNombre(),
+                d.getCentro().getNombre(), d.getCentro().getLogoUrl(), d.getCentro().getColorPrimario());
     }
 
     // ------------------------------------------------------------ internos
@@ -159,6 +180,31 @@ public class DispositivoAccesoService {
                 ? TipoControlAcceso.PANTALLA : TipoControlAcceso.valueOf(request.tipoControl()));
         d.setModoLectura(request.modoLectura() == null || request.modoLectura().isBlank()
                 ? ModoLectura.LECTOR : ModoLectura.valueOf(request.modoLectura()));
+        d.setEnlace(enlaceValido(d, request.enlace(), sucursal));
+    }
+
+    /**
+     * El enlace que pidio (normalizado) o, si lo dejo vacio, el nombre de la sucursal (con un
+     * numero si ya esta tomado). Nunca una ruta del sistema ni el enlace de otra pantalla.
+     */
+    private String enlaceValido(DispositivoAcceso d, String pedido, Sucursal sucursal) {
+        String enlace = EnlacePantalla.normalizar(pedido);
+        if (enlace.isEmpty()) {
+            if (d.getEnlace() != null) return d.getEnlace();
+            String base = EnlacePantalla.normalizar(sucursal.getNombre());
+            if (base.length() < EnlacePantalla.MIN || EnlacePantalla.problema(base) != null) base = "acceso-" + base;
+            String candidato = base;
+            for (int n = 2; enlaceOcupado(candidato, d); n++) candidato = base + "-" + n;
+            return candidato;
+        }
+        String problema = EnlacePantalla.problema(enlace);
+        if (problema != null) throw new IllegalArgumentException(problema);
+        if (enlaceOcupado(enlace, d)) throw new IllegalArgumentException("El enlace «" + enlace + "» ya lo usa otra pantalla");
+        return enlace;
+    }
+
+    private boolean enlaceOcupado(String enlace, DispositivoAcceso d) {
+        return dispositivoRepository.findByEnlace(enlace).filter(x -> !x.getId().equals(d.getId())).isPresent();
     }
 
     private void nuevoCodigo(DispositivoAcceso d) {
@@ -207,6 +253,6 @@ public class DispositivoAccesoService {
                 && d.getCodigoExpiraEn().isAfter(LocalDateTime.now());
         return new DispositivoDto(d.getId(), d.getNombre(), d.getSucursal().getId(), d.getSucursal().getNombre(),
                 d.getTipoControl().name(), d.getModoLectura().name(), d.getTokenHash() != null, d.getVinculadoEn(), d.getUltimoUso(), d.isActivo(),
-                codigoVigente ? d.getCodigoVinculacion() : null, codigoVigente ? d.getCodigoExpiraEn() : null);
+                codigoVigente ? d.getCodigoVinculacion() : null, codigoVigente ? d.getCodigoExpiraEn() : null, d.getEnlace());
     }
 }

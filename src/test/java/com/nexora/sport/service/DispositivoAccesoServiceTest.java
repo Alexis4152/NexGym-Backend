@@ -54,7 +54,7 @@ class DispositivoAccesoServiceTest {
 
     @Test
     void alCrearloDaUnCodigoDeVinculacion() {
-        var dto = service.crear(admin, new DispositivoRequest("Entrada", 2L, null, null));
+        var dto = service.crear(admin, new DispositivoRequest("Entrada", 2L, null, null, null));
         assertNotNull(dto.codigoVinculacion());
         assertEquals(8, dto.codigoVinculacion().length());
         assertFalse(dto.vinculado());
@@ -64,7 +64,7 @@ class DispositivoAccesoServiceTest {
 
     @Test
     void elModoDeLecturaLlegaALaPantalla() {
-        service.crear(admin, new DispositivoRequest("Entrada", 2L, null, "CAMARA"));
+        service.crear(admin, new DispositivoRequest("Entrada", 2L, null, "CAMARA", null));
         DispositivoAcceso d = pendiente("ABCD2345", LocalDateTime.now().plusMinutes(10));
         d.setModoLectura(ModoLectura.CAMARA);
         assertEquals("CAMARA", service.vincular("ABCD2345").info().modoLectura());
@@ -73,7 +73,7 @@ class DispositivoAccesoServiceTest {
     @Test
     void soloUnAdministradorLosConfigura() {
         when(tenantScope.isAdminOSuperior(any())).thenReturn(false);
-        assertThrows(IllegalStateException.class, () -> service.crear(admin, new DispositivoRequest("Entrada", 2L, null, null)));
+        assertThrows(IllegalStateException.class, () -> service.crear(admin, new DispositivoRequest("Entrada", 2L, null, null, null)));
     }
 
     @Test
@@ -81,7 +81,7 @@ class DispositivoAccesoServiceTest {
         Centro otro = new Centro();
         otro.setId(9L);
         sucursal.setCentro(otro);
-        assertThrows(ResourceNotFoundException.class, () -> service.crear(admin, new DispositivoRequest("Entrada", 2L, null, null)));
+        assertThrows(ResourceNotFoundException.class, () -> service.crear(admin, new DispositivoRequest("Entrada", 2L, null, null, null)));
     }
 
     @Test
@@ -143,6 +143,61 @@ class DispositivoAccesoServiceTest {
         d.setCentro(otro);
         when(repo.findById(3L)).thenReturn(Optional.of(d));
         assertThrows(ResourceNotFoundException.class, () -> service.revocar(admin, 3L));
+    }
+
+    // ---------------------------------------------------------------- enlace propio (p. ej. /plaza)
+
+    @Test
+    void sinEnlaceSeTomaDelNombreDeLaSucursal() {
+        sucursal.setNombre("Plaza Norte");
+        when(repo.findByEnlace("plaza-norte")).thenReturn(Optional.of(dispositivoCon(99L, "plaza-norte")));
+        var dto = service.crear(admin, new DispositivoRequest("Entrada", 2L, null, null, null));
+        assertEquals("plaza-norte-2", dto.enlace(), "si ya esta tomado, se le agrega un numero");
+    }
+
+    @Test
+    void elEnlaceSeNormaliza() {
+        var dto = service.crear(admin, new DispositivoRequest("Entrada", 2L, null, null, "  Gym Plaza Ñu  "));
+        assertEquals("gym-plaza-nu", dto.enlace());
+    }
+
+    @Test
+    void noPuedeLlamarseComoUnaPaginaDelSistema() {
+        assertThrows(IllegalArgumentException.class,
+                () -> service.crear(admin, new DispositivoRequest("Entrada", 2L, null, null, "ventas")));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.crear(admin, new DispositivoRequest("Entrada", 2L, null, null, "ab")));
+    }
+
+    @Test
+    void elEnlaceDeOtraPantallaNoSePuedeRepetir() {
+        when(repo.findByEnlace("plaza")).thenReturn(Optional.of(dispositivoCon(99L, "plaza")));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.crear(admin, new DispositivoRequest("Entrada", 2L, null, null, "plaza")));
+    }
+
+    @Test
+    void elCodigoTieneQueSerDeLaPantallaDelEnlace() {
+        DispositivoAcceso d = pendiente("ABCD2345", LocalDateTime.now().plusMinutes(10));
+        d.setEnlace("plaza");
+        assertThrows(IllegalArgumentException.class, () -> service.vincular("ABCD2345", "centro-sur"));
+        assertNotNull(service.vincular("ABCD2345", "plaza").token());
+    }
+
+    @Test
+    void alDarDeBajaElEnlaceQuedaLibre() {
+        DispositivoAcceso d = dispositivo();
+        d.setEnlace("plaza");
+        when(repo.findById(3L)).thenReturn(Optional.of(d));
+        service.revocar(admin, 3L);
+        assertNull(d.getEnlace());
+    }
+
+    private DispositivoAcceso dispositivoCon(Long id, String enlace) {
+        DispositivoAcceso d = dispositivo();
+        d.setId(id);
+        d.setEnlace(enlace);
+        return d;
     }
 
     private DispositivoAcceso dispositivo() {

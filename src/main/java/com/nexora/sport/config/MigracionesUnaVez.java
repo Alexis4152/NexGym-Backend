@@ -102,6 +102,10 @@ public class MigracionesUnaVez implements CommandLineRunner {
         permisosCreditos();
 
         // Instalaciones que ya tenian direccion propia la conservan; las demas usan la de su sucursal.
+        // Pantallas de acceso que ya existian: un enlace propio para cada una (se puede cambiar).
+        aplicar("2026-12-enlace-pantallas",
+                "update dispositivos_acceso set enlace = 'acceso-' || id where enlace is null and activo = true");
+
         aplicar("2026-11-lugares-direccion-sucursal",
                 "update lugares set usa_direccion_sucursal = false where direccion is not null and trim(direccion) <> ''");
     }

@@ -68,7 +68,8 @@ class AltaUsuarioTest {
         });
 
         service = new UsuarioService(usuarioRepository, rolRepository, centroRepository, mock(SucursalRepository.class),
-                encoder, mailService, tenantScope, mock(InstructorRepository.class), refreshTokenRepository, "prod");
+                encoder, mailService, tenantScope, mock(InstructorRepository.class), refreshTokenRepository, "prod",
+                "https://app.gym.mx/");
     }
 
     private UsuarioRequest alta(String email) {
@@ -85,13 +86,13 @@ class AltaUsuarioTest {
     @Test
     void altaConCorreoEnviadoLoIndica() {
         assertTrue(service.crear(actor, alta("ana@gym.mx")).accesoEnviado());
-        verify(mailService).sendSync(eq("ana@gym.mx"), contains("Gym Centro"), contains("Contrasena temporal"));
+        verify(mailService).sendSyncHtml(any(), eq("ana@gym.mx"), contains("Gym Centro"), contains("Contraseña temporal"), contains("Entrar al sistema"));
     }
 
     @Test
     void siElCorreoNoSaleElUsuarioSeCreaYSeAvisa() {
         doThrow(new IllegalStateException("No hay una cuenta de correo configurada"))
-                .when(mailService).sendSync(anyString(), anyString(), anyString());
+                .when(mailService).sendSyncHtml(any(), anyString(), anyString(), anyString(), anyString());
         UsuarioService.UsuarioCreado creado = service.crear(actor, alta("ana@gym.mx"));
         assertFalse(creado.accesoEnviado());
         assertNotNull(creado.usuario());
@@ -106,8 +107,9 @@ class AltaUsuarioTest {
         assertNotEquals(hashAnterior, nuevo.getPasswordHash());
         verify(refreshTokenRepository).revokeAllForUser(50L);
         ArgumentCaptor<String> cuerpo = ArgumentCaptor.forClass(String.class);
-        verify(mailService).sendSync(eq("ana@gym.mx"), anyString(), cuerpo.capture());
-        assertTrue(nuevo.getPasswordHash().endsWith(cuerpo.getValue().replaceAll("(?s).*Contrasena temporal: (\\S+).*", "$1")));
+        verify(mailService).sendSyncHtml(any(), eq("ana@gym.mx"), anyString(), cuerpo.capture(), anyString());
+        assertTrue(nuevo.getPasswordHash().endsWith(cuerpo.getValue().replaceAll("(?s).*Contraseña temporal: (\\S+).*", "$1")));
+        assertTrue(cuerpo.getValue().contains("https://app.gym.mx/login?email=ana%40gym.mx"), "el correo trae la liga de acceso");
     }
 
     @Test
@@ -120,7 +122,7 @@ class AltaUsuarioTest {
     @Test
     void reenviarAccesoSiElCorreoFallaAvisa() {
         usuarioDelCentro(true);
-        doThrow(new IllegalStateException("SMTP caido")).when(mailService).sendSync(anyString(), anyString(), anyString());
+        doThrow(new IllegalStateException("SMTP caido")).when(mailService).sendSyncHtml(any(), anyString(), anyString(), anyString(), anyString());
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> service.reenviarAcceso(actor, 50L));
         assertTrue(e.getMessage().contains("SMTP caido"));
     }
