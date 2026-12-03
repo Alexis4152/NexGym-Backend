@@ -253,6 +253,7 @@ public class CreditoService {
             throw new IllegalArgumentException("El abono no puede ser mayor a lo que debe (" + MONEDA.format(saldo) + ")");
         }
         MetodoPago metodo = metodoAbono(req.metodoPago());
+        MetodosCobro.validar(centro, metodo);
         CorteCaja corte = corteRepository.findFirstByUsuarioIdAndEstado(actor.getId(), EstadoCorteCaja.ABIERTO)
                 .orElseThrow(() -> new IllegalStateException("Debes abrir un corte de caja antes de registrar abonos"));
         Sucursal sucursal = corte.getCajaRegistradora() != null ? corte.getCajaRegistradora().getSucursal() : null;

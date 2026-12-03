@@ -160,6 +160,7 @@ public class VentaService {
         venta.setClienteNombre(request.clienteNombre());
         venta.setClienteEmail(request.clienteEmail());
         venta.setMetodoPago(MetodoPago.valueOf(request.metodoPago()));
+        MetodosCobro.validar(venta.getCentro(), venta.getMetodoPago());
         venta.setTipoTicket(TipoTicket.valueOf(request.tipoTicket()));
         venta.setNotas(request.notas());
 
@@ -317,6 +318,7 @@ public class VentaService {
         MetodoPago metodoAbono = null;
         if (deja.signum() > 0) {
             metodoAbono = CreditoService.metodoAbono(metodoAbonoStr != null ? metodoAbonoStr : "");
+            MetodosCobro.validar(alumno.getCentro(), metodoAbono);
             venta.setCreditoMetodoAbono(metodoAbono);
             if (metodoAbono == MetodoPago.EFECTIVO) {
                 if (recibido == null || recibido.compareTo(deja) < 0) {
@@ -360,6 +362,7 @@ public class VentaService {
         venta.setClienteNombre(apartado.getClienteNombre());
         venta.setClienteEmail(emailEfectivo);
         venta.setMetodoPago(MetodoPago.valueOf(request.metodoPago()));
+        MetodosCobro.validar(venta.getCentro(), venta.getMetodoPago());
         venta.setTipoTicket(TipoTicket.valueOf(request.tipoTicket()));
         venta.setNotas("Generada desde el apartado #" + apartado.getId());
 

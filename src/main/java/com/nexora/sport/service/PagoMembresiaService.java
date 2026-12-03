@@ -145,10 +145,7 @@ public class PagoMembresiaService {
         if (monto.compareTo(saldo) > 0) {
             throw new IllegalArgumentException("El monto ($" + monto + ") no puede exceder el saldo pendiente ($" + saldo + ")");
         }
-        // Interruptor del super admin: apagado, ninguna membresia se cobra con tarjeta.
-        if (MetodoPago.TARJETA.name().equals(metodoPagoStr) && !m.getCentro().isApartadosPagoTarjeta()) {
-            throw new IllegalStateException("El pago con tarjeta está deshabilitado en las membresías");
-        }
+        MetodosCobro.validar(m.getCentro(), metodoPagoStr != null ? MetodoPago.valueOf(metodoPagoStr) : MetodoPago.EFECTIVO);
         boolean esPrimerPago = pagoMembresiaRepository.countByMembresiaIdAndEstado(m.getId(), EstadoPago.VALIDO) == 0;
         if (monto.compareTo(saldo) < 0) {
             MembresiaPlan plan = m.getPlan();

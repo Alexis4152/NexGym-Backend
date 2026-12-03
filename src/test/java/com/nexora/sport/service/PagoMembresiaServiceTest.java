@@ -118,6 +118,12 @@ class PagoMembresiaServiceTest {
     }
 
     @Test
+    void otroYaNoSeCobra() {
+        assertThrows(IllegalStateException.class, () -> pagar("350", "OTRO"));
+        verify(pagoRepository, never()).save(any());
+    }
+
+    @Test
     void conTarjetaNoSePuedeCobrarDeMas() {
         assertThrows(IllegalArgumentException.class, () -> pagar("500", "TARJETA"));
     }

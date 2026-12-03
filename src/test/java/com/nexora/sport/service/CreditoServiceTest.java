@@ -52,6 +52,7 @@ class CreditoServiceTest {
         alumno = new Alumno();
         alumno.setId(7L);
         alumno.setNombre("Ana");
+        centro.setApartadosPagoTarjeta(true);
         alumno.setTelefono("5553010010");
         alumno.setCentro(centro);
         alumno.setCodigoQr(QR);
@@ -139,6 +140,14 @@ class CreditoServiceTest {
         assertThrows(IllegalStateException.class, () -> service.autorizar(cajero, 7L, false));
         cajero.getRol().getPermisos().add(Permiso.CREDITOS_AUTORIZAR);
         assertFalse(service.autorizar(cajero, 7L, false).autorizado());
+    }
+
+    @Test
+    void conLaTarjetaApagadaNoSeAbonaConTarjeta() {
+        centro.setApartadosPagoTarjeta(false);
+        when(movimientoRepository.saldo(7L)).thenReturn(new BigDecimal("300"));
+        assertThrows(IllegalStateException.class,
+                () -> service.abonar(cajero, 7L, new AbonoRequest(new BigDecimal("100"), "TARJETA", null, null)));
     }
 
     @Test
