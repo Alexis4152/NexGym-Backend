@@ -24,6 +24,10 @@ import java.util.List;
 @RequestMapping("/api/public/centros/{slug}")
 public class PublicController {
 
+    /** Recibe archivos sin sesion: evita que se llene el disco. */
+    private static final com.nexora.sport.security.LimiteSolicitudes LIMITE_APARTAR_PLAN =
+            new com.nexora.sport.security.LimiteSolicitudes(20, java.time.Duration.ofMinutes(15));
+
     private final PublicCatalogService publicCatalogService;
     private final ApartadoService apartadoService;
     private final ApartadoPlanService apartadoPlanService;
@@ -79,9 +83,13 @@ public class PublicController {
                 apartadoService.cancelarPublico(slug, request.folio(), request.telefono(), request.motivo()));
     }
 
-    @PostMapping("/apartados-plan")
+    /** multipart: "datos" (JSON) y, si paga por transferencia, su comprobante (opcional). */
+    @PostMapping(value = "/apartados-plan", consumes = "multipart/form-data")
     public ApiResponse<PublicApartadoPlanResponseDto> crearApartadoPlan(@PathVariable String slug,
-                                                                          @Valid @RequestBody ApartadoPlanRequest request) {
-        return ApiResponse.ok("Solicitud enviada", apartadoPlanService.crearPublico(slug, request));
+                                                                          @Valid @RequestPart("datos") ApartadoPlanRequest request,
+                                                                          @RequestPart(value = "comprobante", required = false) org.springframework.web.multipart.MultipartFile comprobante,
+                                                                          jakarta.servlet.http.HttpServletRequest http) {
+        LIMITE_APARTAR_PLAN.registrar(http.getRemoteAddr());
+        return ApiResponse.ok("Solicitud enviada", apartadoPlanService.crearPublico(slug, request, comprobante));
     }
 }

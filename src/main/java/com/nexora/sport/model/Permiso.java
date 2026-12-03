@@ -54,11 +54,13 @@ public enum Permiso {
     NOTIFICACIONES_CONFIGURAR,
 
     /** Creditos (fiado), solo si el centro tiene el modulo activo: VER = entrar a "Creditos" y
-     * ver las cuentas; OTORGAR = vender a credito en el POS; COBRAR = registrar abonos. */
-    CREDITOS_VER, CREDITOS_OTORGAR, CREDITOS_COBRAR;
+     * ver las cuentas; OTORGAR = vender a credito en el POS; COBRAR = registrar abonos;
+     * AUTORIZAR = decidir que alumnos pueden tener credito. OTORGAR y AUTORIZAR solo los da el Dueño. */
+    CREDITOS_VER, CREDITOS_OTORGAR, CREDITOS_COBRAR, CREDITOS_AUTORIZAR;
 
     /** Permisos que solo un nivel Dueño (o la plataforma) puede dar o quitar, a un rol o a una persona. */
     public boolean otorgaSoloElDueno() {
-        return this == DESCUENTOS_CONFIGURAR || this == DESCUENTOS_APLICAR;
+        return this == DESCUENTOS_CONFIGURAR || this == DESCUENTOS_APLICAR
+                || this == CREDITOS_OTORGAR || this == CREDITOS_AUTORIZAR;
     }
 }

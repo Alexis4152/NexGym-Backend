@@ -263,8 +263,7 @@ public class ApartadoService {
         if (apartado.getEstado() != EstadoApartado.ACTIVO) {
             throw new IllegalStateException("Este apartado no esta activo");
         }
-        VentaDto venta = ventaService.completarDesdeApartado(apartado, request.metodoPago(), request.tipoTicket(),
-                request.montoRecibido(), request.clienteEmail(), actor);
+        VentaDto venta = ventaService.completarDesdeApartado(apartado, request, actor);
         apartado.setEstado(EstadoApartado.COMPLETADO);
         apartado.setCompletadoPor(actor);
         apartado.setVentaId(venta.id());

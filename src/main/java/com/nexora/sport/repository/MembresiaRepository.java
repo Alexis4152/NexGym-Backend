@@ -15,7 +15,21 @@ public interface MembresiaRepository extends JpaRepository<Membresia, Long> {
 
     Page<Membresia> findByCentroId(Long centroId, Pageable pageable);
 
-    Page<Membresia> findByAlumnoId(Long alumnoId, Pageable pageable);
+    /** Historial de un alumno: primero la que tiene vigente, luego suspendida, por iniciar, vencidas y canceladas. */
+    @Query("select m from Membresia m where m.alumno.id = :alumnoId order by case " +
+           "when m.estado = com.nexora.sport.model.EstadoMembresia.ACTIVA and (m.fechaFin is null or m.fechaFin >= :hoy) then 0 " +
+           "when m.estado = com.nexora.sport.model.EstadoMembresia.SUSPENDIDA then 1 " +
+           "when m.estado = com.nexora.sport.model.EstadoMembresia.PENDIENTE then 2 " +
+           "when m.estado = com.nexora.sport.model.EstadoMembresia.CANCELADA then 4 else 3 end, " +
+           "m.fechaInicio desc, m.id desc")
+    Page<Membresia> historialPorAlumno(@Param("alumnoId") Long alumnoId, @Param("hoy") LocalDate hoy, Pageable pageable);
+
+    /** Ids de los alumnos del centro que tienen o tuvieron membresia, por nombre. */
+    @Query(value = "select a.id from Alumno a where a.centro.id = :centroId and lower(a.nombre) like lower(concat('%', :q, '%')) " +
+                   "and exists (select 1 from Membresia m where m.alumno = a) order by a.nombre, a.id",
+           countQuery = "select count(a) from Alumno a where a.centro.id = :centroId and lower(a.nombre) like lower(concat('%', :q, '%')) " +
+                        "and exists (select 1 from Membresia m where m.alumno = a)")
+    Page<Long> alumnosConMembresia(@Param("centroId") Long centroId, @Param("q") String q, Pageable pageable);
 
     List<Membresia> findByAlumnoIdAndEstado(Long alumnoId, EstadoMembresia estado);
 
@@ -52,6 +66,11 @@ public interface MembresiaRepository extends JpaRepository<Membresia, Long> {
 
     /** true si alguna otra membresia la referencia como membresiaAnterior (para el indicador "renovada"). */
     boolean existsByMembresiaAnteriorId(Long membresiaAnteriorId);
+
+    /** Igual, sin contar renovaciones canceladas: esas no impiden volver a renovar. */
+    boolean existsByMembresiaAnteriorIdAndEstadoNot(Long membresiaAnteriorId, EstadoMembresia estado);
+
+    List<Membresia> findByMembresiaAnteriorIdAndEstado(Long membresiaAnteriorId, EstadoMembresia estado);
 
     /** Cartera: toda membresia con posibilidad de tener saldo (CANCELADA se excluye, no se cobra mas). */
     @Query("select m from Membresia m where m.centro.id = :centroId and m.estado <> com.nexora.sport.model.EstadoMembresia.CANCELADA")

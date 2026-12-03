@@ -29,5 +29,6 @@ public record VentaDto(
         BigDecimal creditoSaldoAnterior,
         BigDecimal creditoAbono,
         String creditoMetodoAbono,
-        BigDecimal creditoSaldoDespues
+        BigDecimal creditoSaldoDespues,
+        BigDecimal creditoInteres
 ) {}

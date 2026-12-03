@@ -34,5 +34,10 @@ public record CentroDto(
         /** false = opera de lunes a sabado; true = de lunes a domingo (ver Centro#operaDomingos). */
         boolean operaDomingos,
         boolean creditosActivo,
-        java.math.BigDecimal creditoLimiteAlumno
+        java.math.BigDecimal creditoLimiteAlumno,
+        java.math.BigDecimal creditoInteresVenta,
+        java.math.BigDecimal creditoInteresDeuda,
+        Integer creditoInteresDeudaDias,
+        boolean apartadosPagoTarjeta,
+        DatosTransferenciaDto transferencia
 ) {}

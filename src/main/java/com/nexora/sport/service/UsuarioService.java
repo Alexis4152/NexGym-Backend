@@ -312,7 +312,7 @@ public class UsuarioService {
             for (Permiso p : Permiso.values()) {
                 if (p.otorgaSoloElDueno() && (extraPermisos.contains(p) != usuario.getPermisosExtra().contains(p)
                         || revocadosPermisos.contains(p) != usuario.getPermisosRevocados().contains(p))) {
-                    throw new IllegalStateException("Solo el dueño puede dar o quitar los permisos de descuentos");
+                    throw new IllegalStateException("Solo el dueño puede dar o quitar los permisos de descuentos y de créditos");
                 }
             }
         }
@@ -335,6 +335,19 @@ public class UsuarioService {
         assertPuedeGestionar(actor, usuario);
         ajustarExcepcion(usuario, Permiso.DESCUENTOS_CONFIGURAR, configurar);
         ajustarExcepcion(usuario, Permiso.DESCUENTOS_APLICAR, aplicar);
+        return toDto(usuarioRepository.save(usuario));
+    }
+
+    /** Permisos de creditos de UNA persona (vender a credito / decidir que alumnos tienen), sin tocar su rol. */
+    @Transactional
+    public UsuarioDto actualizarPermisosCredito(Usuario actor, Long id, boolean otorgar, boolean autorizar) {
+        if (!esDuenoOPlataforma(actor)) {
+            throw new IllegalStateException("Solo el dueño puede dar o quitar los permisos de créditos");
+        }
+        Usuario usuario = buscarDelCentro(tenantScope.scopeId(actor), id);
+        assertPuedeGestionar(actor, usuario);
+        ajustarExcepcion(usuario, Permiso.CREDITOS_OTORGAR, otorgar);
+        ajustarExcepcion(usuario, Permiso.CREDITOS_AUTORIZAR, autorizar);
         return toDto(usuarioRepository.save(usuario));
     }
 

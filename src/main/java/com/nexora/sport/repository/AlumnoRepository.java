@@ -52,6 +52,19 @@ public interface AlumnoRepository extends JpaRepository<Alumno, Long> {
                                       @Param("telefono") String telefono, @Param("nombre") String nombre,
                                       Pageable pageable);
 
+    /** Para vender a credito sin QR: nombre Y telefono. "nombre" llega en minusculas y sin acentos;
+     * "telefono" son sus ultimos 10 digitos. */
+    @Query("select a from Alumno a where a.centro.id = :centroId and a.deletedAt is null " +
+           "and cast(function('translate', lower(a.nombre), 'áéíóúüñ', 'aeiouun') as string) like concat('%', :nombre, '%') " +
+           "and replace(replace(replace(replace(replace(a.telefono, ' ', ''), '-', ''), '(', ''), ')', ''), '+', '') like concat('%', :telefono) order by a.nombre")
+    List<Alumno> buscarParaCredito(@Param("centroId") Long centroId, @Param("nombre") String nombre,
+                                   @Param("telefono") String telefono, Pageable pageable);
+
+    /** Alumnos del centro con ese telefono (ultimos 10 digitos). */
+    @Query("select a from Alumno a where a.centro.id = :centroId and a.deletedAt is null " +
+           "and replace(replace(replace(replace(replace(a.telefono, ' ', ''), '-', ''), '(', ''), ')', ''), '+', '') like concat('%', :telefono) order by a.id")
+    List<Alumno> conTelefono(@Param("centroId") Long centroId, @Param("telefono") String telefono);
+
     long countByCentroIdAndEstadoAndDeletedAtIsNull(Long centroId, EstadoAlumno estado);
 
     long countByCentroIdAndDeletedAtIsNull(Long centroId);

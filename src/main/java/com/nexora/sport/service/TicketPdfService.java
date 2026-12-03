@@ -95,6 +95,9 @@ public class TicketPdfService {
             if (venta.getMetodoPago() == MetodoPago.CREDITO && venta.getCreditoSaldoDespues() != null) {
                 document.add(filaTotal("Debía", venta.getCreditoSaldoAnterior(), FONT_BODY));
                 document.add(filaTotal("Esta compra", venta.getTotal(), FONT_BODY));
+                if (venta.getCreditoInteres() != null && venta.getCreditoInteres().signum() > 0) {
+                    document.add(filaTotal("Interés", venta.getCreditoInteres(), FONT_BODY));
+                }
                 if (venta.getCreditoAbono() != null && venta.getCreditoAbono().signum() > 0) {
                     document.add(filaTotal("Deja (" + metodoPagoEs(venta.getCreditoMetodoAbono()).toLowerCase() + ")", venta.getCreditoAbono().negate(), FONT_BODY));
                 }

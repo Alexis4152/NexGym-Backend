@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.HashSet;
+import com.nexora.sport.util.Telefono;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -231,10 +232,31 @@ public class AlumnoService {
         return s;
     }
 
+    /** Reglas en ReglaTelefonoAlumno. Si el numero no cambia no se revisa que sea unico: los repetidos de
+     * antes de la regla se pueden seguir editando (salvo que deje de ser menor o de compartir). */
+    private void aplicarTelefono(Alumno alumno, AlumnoRequest r) {
+        boolean menor = Boolean.TRUE.equals(r.menorDeEdad());
+        boolean comparte = menor && Boolean.TRUE.equals(r.telefonoCompartido());
+        ReglaTelefonoAlumno.validarEdad(r.fechaNacimiento(), menor, r.tutorNombre(), java.time.LocalDate.now());
+        ReglaTelefonoAlumno.validarCapturado(r.telefono(), menor);
+        String clave = Telefono.clave(r.telefono());
+        boolean cambia = !clave.equals(Telefono.clave(alumno.getTelefono()));
+        if (cambia || menor != alumno.isMenorDeEdad() || comparte != alumno.isTelefonoCompartido()) {
+            ReglaTelefonoAlumno.validarUnico(r.telefono(), menor, comparte,
+                    alumnoRepository.conTelefono(alumno.getCentro().getId(), clave).stream()
+                            .filter(a -> !a.getId().equals(alumno.getId())).toList());
+            alumno.setTelefonoClave(menor ? null : clave);
+        }
+        alumno.setTelefono(r.telefono());
+        alumno.setMenorDeEdad(menor);
+        alumno.setTutorNombre(menor ? r.tutorNombre().trim() : null);
+        alumno.setTelefonoCompartido(comparte);
+    }
+
     private void aplicar(Alumno alumno, AlumnoRequest request) {
         alumno.setNombre(request.nombre());
         alumno.setFechaNacimiento(request.fechaNacimiento());
-        alumno.setTelefono(request.telefono());
+        aplicarTelefono(alumno, request);
         alumno.setEmail(request.email());
         alumno.setContactoEmergenciaNombre(request.contactoEmergenciaNombre());
         alumno.setContactoEmergenciaTelefono(request.contactoEmergenciaTelefono());
@@ -263,7 +285,8 @@ public class AlumnoService {
                 a.getContactoEmergenciaNombre(), a.getContactoEmergenciaTelefono(), a.getFotoUrl(), a.getCodigoQr(),
                 a.getObservaciones(), a.getEstado().name(), a.getFechaIngreso(),
                 a.getDisciplinas().stream().map(Disciplina::getId).collect(Collectors.toSet()),
-                a.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet())
+                a.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet()),
+                a.isCreditoAutorizado(), a.isMenorDeEdad(), a.getTutorNombre(), a.isTelefonoCompartido()
         );
     }
 }

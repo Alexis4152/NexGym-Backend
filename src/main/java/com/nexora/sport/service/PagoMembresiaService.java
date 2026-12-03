@@ -34,11 +34,14 @@ public class PagoMembresiaService {
     private final MovimientoFinancieroRepository movimientoFinancieroRepository;
     private final CorteCajaRepository corteCajaRepository;
     private final CancelacionEnCaja cancelacionEnCaja;
+    private final CreditoService creditoService;
 
     public PagoMembresiaService(PagoMembresiaRepository pagoMembresiaRepository, MembresiaRepository membresiaRepository,
                                  CajaService cajaService, TenantScope tenantScope, NotificacionService notificacionService,
                                  MovimientoFinancieroRepository movimientoFinancieroRepository,
-                                 CorteCajaRepository corteCajaRepository, CancelacionEnCaja cancelacionEnCaja) {
+                                 CorteCajaRepository corteCajaRepository, CancelacionEnCaja cancelacionEnCaja,
+                                 CreditoService creditoService) {
+        this.creditoService = creditoService;
         this.corteCajaRepository = corteCajaRepository;
         this.cancelacionEnCaja = cancelacionEnCaja;
         this.pagoMembresiaRepository = pagoMembresiaRepository;
@@ -58,7 +61,7 @@ public class PagoMembresiaService {
      * Tampoco aplica la regla de "plan sin abonos": el anticipo ya se cobro de todas formas.
      */
     @Transactional
-    public PagoMembresia registrarAnticipoApartado(Usuario actor, Membresia m, BigDecimal monto, Long movimientoFinancieroId) {
+    public PagoMembresia registrarAnticipoApartado(Usuario actor, Membresia m, BigDecimal monto, MetodoPago metodo, Long movimientoFinancieroId) {
         if (monto == null || monto.compareTo(BigDecimal.ZERO) <= 0) return null;
         BigDecimal saldo = calcularSaldo(m);
         if (monto.compareTo(saldo) > 0) {
@@ -68,7 +71,7 @@ public class PagoMembresiaService {
         PagoMembresia pago = new PagoMembresia();
         pago.setMembresia(m);
         pago.setMonto(monto);
-        pago.setMetodoPago(MetodoPago.TARJETA);
+        pago.setMetodoPago(metodo);
         if (movimientoFinancieroId != null) {
             pago.setMovimientoFinanciero(movimientoFinancieroRepository.getReferenceById(movimientoFinancieroId));
         }
@@ -97,8 +100,8 @@ public class PagoMembresiaService {
     public PagoMembresiaDto registrarPago(Usuario actor, Long membresiaId, PagoMembresiaRequest request) {
         Long centroId = tenantScope.scopeId(actor);
         Membresia m = buscarDelCentro(membresiaId, centroId);
-        registrarPagoInterno(actor, centroId, m, request.monto(), request.metodoPago());
-        return toDto(pagoMembresiaRepository.findByMembresiaIdOrderByFechaDescCreatedAtDesc(m.getId()).get(0));
+        // El monto es lo que entrego el cliente: en efectivo puede pasar del saldo (se le da cambio).
+        return toDto(registrarPagoConRecibido(actor, centroId, m, request.monto(), request.metodoPago()));
     }
 
     /**
@@ -113,7 +116,9 @@ public class PagoMembresiaService {
         if (metodo != MetodoPago.EFECTIVO) {
             return registrarPagoInterno(actor, centroId, m, montoRecibido, metodoPagoStr);
         }
-        BigDecimal aplicado = montoRecibido.min(calcularSaldo(m));
+        BigDecimal saldo = calcularSaldo(m);
+        if (saldo.signum() <= 0) throw new IllegalStateException("Esta membresia ya esta pagada");
+        BigDecimal aplicado = montoRecibido.min(saldo);
         PagoMembresia pago = registrarPagoInterno(actor, centroId, m, aplicado, metodoPagoStr);
         pago.setMontoRecibido(montoRecibido);
         pago.setCambio(montoRecibido.subtract(aplicado));
@@ -123,6 +128,10 @@ public class PagoMembresiaService {
     /** Usado tambien por MembresiaService al contratar/renovar con pago inicial, para no duplicar las validaciones de abono. */
     @Transactional
     public PagoMembresia registrarPagoInterno(Usuario actor, Long centroId, Membresia m, BigDecimal monto, String metodoPagoStr) {
+        // A credito solo se paga al renovar (registrarACredito): aqui seria un pago sin dinero.
+        if (MetodoPago.CREDITO.name().equals(metodoPagoStr)) {
+            throw new IllegalArgumentException("Este pago no se puede hacer a crédito");
+        }
         if (m.getEstado() == EstadoMembresia.CANCELADA) {
             throw new IllegalStateException("No se puede registrar un pago en una membresia cancelada");
         }
@@ -130,8 +139,15 @@ public class PagoMembresiaService {
             throw new IllegalArgumentException("El monto del pago debe ser mayor a cero");
         }
         BigDecimal saldo = calcularSaldo(m);
+        if (saldo.signum() <= 0) {
+            throw new IllegalStateException("Esta membresia ya esta pagada");
+        }
         if (monto.compareTo(saldo) > 0) {
             throw new IllegalArgumentException("El monto ($" + monto + ") no puede exceder el saldo pendiente ($" + saldo + ")");
+        }
+        // Interruptor del super admin: apagado, ninguna membresia se cobra con tarjeta.
+        if (MetodoPago.TARJETA.name().equals(metodoPagoStr) && !m.getCentro().isApartadosPagoTarjeta()) {
+            throw new IllegalStateException("El pago con tarjeta está deshabilitado en las membresías");
         }
         boolean esPrimerPago = pagoMembresiaRepository.countByMembresiaIdAndEstado(m.getId(), EstadoPago.VALIDO) == 0;
         if (monto.compareTo(saldo) < 0) {
@@ -145,12 +161,10 @@ public class PagoMembresiaService {
         }
 
         MetodoPago metodo = metodoPagoStr != null ? MetodoPago.valueOf(metodoPagoStr) : MetodoPago.EFECTIVO;
-        // El pago queda en el corte abierto de quien cobra, para que cuente en su arqueo. El
-        // efectivo tiene que entrar a una caja: sin corte abierto no se puede cobrar en efectivo.
-        CorteCaja corte = corteCajaRepository.findFirstByUsuarioIdAndEstado(actor.getId(), EstadoCorteCaja.ABIERTO).orElse(null);
-        if (corte == null && metodo == MetodoPago.EFECTIVO) {
-            throw new IllegalStateException("Para cobrar en efectivo necesitas tener un corte de caja abierto");
-        }
+        // Todo cobro queda en el corte abierto de quien cobra, sin importar el metodo de pago:
+        // sin corte no se cobra (homologado con DemoPV, SaleService#create).
+        CorteCaja corte = corteCajaRepository.findFirstByUsuarioIdAndEstado(actor.getId(), EstadoCorteCaja.ABIERTO)
+                .orElseThrow(() -> new IllegalStateException("Debes abrir un corte de caja antes de registrar pagos"));
         MovimientoFinanciero movimiento = cajaService.registrarIngresoDeMembresia(centroId, m, monto, metodo, actor);
 
         PagoMembresia pago = new PagoMembresia();
@@ -165,6 +179,22 @@ public class PagoMembresiaService {
         // La notificacion solo se dispara aqui, DESPUES de que el pago y su movimiento en
         // Caja ya se confirmaron (seccion 10 del encargo). Nunca antes.
         notificacionService.notificarPago(m, pago, esPrimerPago, calcularSaldo(m));
+        return pago;
+    }
+
+    /**
+     * Lo que se deja a credito de una membresia: queda cubierta y el monto pasa a la cuenta del
+     * alumno. No entra dinero: sin corte y sin ingreso (el ingreso son sus abonos).
+     */
+    @Transactional
+    public PagoMembresia registrarACredito(Usuario actor, Membresia m, Alumno alumno, BigDecimal monto, boolean conIdentificacion, String motivo) {
+        PagoMembresia pago = new PagoMembresia();
+        pago.setMembresia(m);
+        pago.setMonto(monto);
+        pago.setMetodoPago(MetodoPago.CREDITO);
+        pago.setRegistradoPor(actor);
+        pago = pagoMembresiaRepository.save(pago);
+        creditoService.registrarMembresia(pago, alumno, conIdentificacion, motivo, actor);
         return pago;
     }
 
@@ -186,6 +216,7 @@ public class PagoMembresiaService {
         cancelacionEnCaja.aplicar(pago.getCorteCaja(), pago.getMetodoPago(), pago.getMonto(),
                 "Devolución pago de membresía #" + pago.getId() + " · " + m.getAlumno().getNombre(),
                 actor, null, pago.getId());
+        if (pago.getMetodoPago() == MetodoPago.CREDITO) creditoService.cancelarPorPagoMembresia(pago, actor, motivo);
         pago.setEstado(EstadoPago.CANCELADO);
         pago.setMotivoCancelacion(motivo);
         pago.setCanceladoEn(LocalDateTime.now());

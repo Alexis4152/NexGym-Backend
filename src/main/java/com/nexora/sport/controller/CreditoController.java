@@ -36,15 +36,43 @@ public class CreditoController {
         return ApiResponse.ok(creditoService.cuentaPorQr(actor, codigoQr));
     }
 
+    /** Alumno por nombre y telefono, para vender a credito a quien no trae su QR. */
+    @GetMapping("/buscar-alumnos")
+    public ApiResponse<java.util.List<AlumnoCreditoDto>> buscarAlumnos(@AuthenticationPrincipal Usuario actor,
+                                                                       @RequestParam String nombre, @RequestParam String telefono) {
+        return ApiResponse.ok(creditoService.buscarAlumnos(actor, nombre, telefono));
+    }
+
+    /** Cuenta de un alumno identificado con su identificacion oficial (para el POS). */
+    @GetMapping("/alumnos/{alumnoId}/cuenta")
+    public ApiResponse<CuentaDto> cuenta(@AuthenticationPrincipal Usuario actor, @PathVariable Long alumnoId) {
+        return ApiResponse.ok(creditoService.cuentaPorAlumno(actor, alumnoId));
+    }
+
     @GetMapping("/alumnos/{alumnoId}")
     public ApiResponse<DetalleDto> detalle(@AuthenticationPrincipal Usuario actor, @PathVariable Long alumnoId) {
         return ApiResponse.ok(creditoService.detalle(actor, alumnoId));
+    }
+
+    /** Dar o quitar el credito a un alumno. */
+    @PutMapping("/alumnos/{alumnoId}/autorizacion")
+    public ApiResponse<CuentaDto> autorizar(@AuthenticationPrincipal Usuario actor, @PathVariable Long alumnoId,
+                                            @Valid @RequestBody AutorizarRequest request) {
+        return ApiResponse.ok(request.autorizado() ? "Crédito autorizado" : "Crédito retirado",
+                creditoService.autorizar(actor, alumnoId, request.autorizado()));
     }
 
     @PostMapping("/alumnos/{alumnoId}/abonos")
     public ApiResponse<MovimientoDto> abonar(@AuthenticationPrincipal Usuario actor, @PathVariable Long alumnoId,
                                              @Valid @RequestBody AbonoRequest request) {
         return ApiResponse.ok("Abono registrado", creditoService.abonar(actor, alumnoId, request));
+    }
+
+    /** Perdonar un interes por deuda (solo el dueño). */
+    @PostMapping("/intereses/{interesId}/perdonar")
+    public ApiResponse<MovimientoDto> perdonarInteres(@AuthenticationPrincipal Usuario actor, @PathVariable Long interesId,
+                                                      @Valid @RequestBody CancelarAbonoRequest request) {
+        return ApiResponse.ok("Interés perdonado", creditoService.perdonarInteres(actor, interesId, request.motivo()));
     }
 
     @PostMapping("/abonos/{abonoId}/cancelar")

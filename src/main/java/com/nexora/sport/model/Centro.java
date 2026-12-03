@@ -143,6 +143,44 @@ public class Centro {
     @Column(name = "credito_limite_alumno", precision = 12, scale = 2)
     private java.math.BigDecimal creditoLimiteAlumno;
 
+    /** Anticipo de apartados de membresia con tarjeta. Solo lo prende el SUPER_ADMIN: todavia no hay banco conectado. */
+    @Column(name = "apartados_pago_tarjeta", nullable = false, columnDefinition = "boolean default false")
+    private boolean apartadosPagoTarjeta = false;
+
+    /** Anticipo de apartados de membresia por transferencia, a la cuenta que captura el Dueño. */
+    @Column(name = "transferencia_activa", nullable = false, columnDefinition = "boolean default false")
+    private boolean transferenciaActiva = false;
+
+    @Column(name = "transferencia_banco", length = 80)
+    private String transferenciaBanco;
+
+    @Column(name = "transferencia_titular", length = 150)
+    private String transferenciaTitular;
+
+    @Column(name = "transferencia_clabe", length = 18)
+    private String transferenciaClabe;
+
+    @Column(name = "transferencia_cuenta", length = 30)
+    private String transferenciaCuenta;
+
+    @Column(name = "transferencia_instrucciones", length = 300)
+    private String transferenciaInstrucciones;
+
+    /** Interes (%) que se suma a cada compra a credito; null = no se cobra. */
+    @Column(name = "credito_interes_venta", precision = 5, scale = 2)
+    private java.math.BigDecimal creditoInteresVenta;
+
+    /** Interes (%) por deuda sin pagar, cada creditoInteresDeudaDias dias; null = no se cobra. */
+    @Column(name = "credito_interes_deuda", precision = 5, scale = 2)
+    private java.math.BigDecimal creditoInteresDeuda;
+
+    @Column(name = "credito_interes_deuda_dias")
+    private Integer creditoInteresDeudaDias;
+
+    /** Desde cuando aplica la regla actual: nunca se cobra interes de antes. */
+    @Column(name = "credito_interes_deuda_desde")
+    private LocalDateTime creditoInteresDeudaDesde;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 }

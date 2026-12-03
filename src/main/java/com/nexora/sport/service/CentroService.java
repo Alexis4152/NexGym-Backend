@@ -95,6 +95,8 @@ public class CentroService {
         Centro centro = buscar(id);
         TopeDescuento.validarConfiguracion(actor, centro.getMontoMaximoDescuentoApartado(), centro.getPorcentajeMaximoDescuentoApartado(),
                 request.montoMaximoDescuentoApartado(), request.porcentajeMaximoDescuentoApartado());
+        validarCambioDeCreditos(actor, centro, request);
+        aplicarPagosEnLinea(actor, centro, request);
         aplicar(centro, request);
         centro = centroRepository.save(centro);
         sucursalService.heredarDomicilioDelCentro(centro);
@@ -137,9 +139,22 @@ public class CentroService {
         centro.setHoraCierreAutomaticoCorte(request.horaCierreAutomaticoCorte());
         if (request.conteoCiego() != null) centro.setConteoCiego(request.conteoCiego());
         if (request.creditosActivo() != null) {
+            java.math.BigDecimal interesDeuda = positivo(request.creditoInteresDeuda());
+            Integer dias = interesDeuda == null ? null
+                    : request.creditoInteresDeudaDias() != null ? request.creditoInteresDeudaDias() : Integer.valueOf(30);
+            // Si cambia la regla (o se vuelve a prender el modulo), el conteo de dias empieza hoy:
+            // nunca se cobra interes de antes.
+            if (interesDeuda == null) {
+                centro.setCreditoInteresDeudaDesde(null);
+            } else if (!igual(interesDeuda, centro.getCreditoInteresDeuda()) || !dias.equals(centro.getCreditoInteresDeudaDias())
+                    || (request.creditosActivo() && !centro.isCreditosActivo())) {
+                centro.setCreditoInteresDeudaDesde(java.time.LocalDateTime.now());
+            }
             centro.setCreditosActivo(request.creditosActivo());
-            centro.setCreditoLimiteAlumno(request.creditoLimiteAlumno() != null && request.creditoLimiteAlumno().signum() > 0
-                    ? request.creditoLimiteAlumno() : null);
+            centro.setCreditoLimiteAlumno(positivo(request.creditoLimiteAlumno()));
+            centro.setCreditoInteresVenta(positivo(request.creditoInteresVenta()));
+            centro.setCreditoInteresDeuda(interesDeuda);
+            centro.setCreditoInteresDeudaDias(dias);
         }
         if (request.operaDomingos() != null) centro.setOperaDomingos(request.operaDomingos());
 
@@ -151,6 +166,59 @@ public class CentroService {
             throw new FieldConflictException("slugPublico", "Ese enlace publico ya esta en uso");
         }
         centro.setSlugPublico(slug);
+    }
+
+    /** Tarjeta: solo SUPER_ADMIN. Cuenta para transferencias: solo el Dueño (es a donde llega el dinero). */
+    private void aplicarPagosEnLinea(Usuario actor, Centro c, CentroRequest r) {
+        if (r.apartadosPagoTarjeta() != null && r.apartadosPagoTarjeta() != c.isApartadosPagoTarjeta()) {
+            if (!tenantScope.isSuperAdmin(actor)) {
+                throw new IllegalStateException("Solo el super administrador puede habilitar el pago con tarjeta");
+            }
+            c.setApartadosPagoTarjeta(r.apartadosPagoTarjeta());
+        }
+        com.nexora.sport.dto.DatosTransferenciaDto t = r.transferencia();
+        if (t == null) return;
+        var nuevo = new com.nexora.sport.dto.DatosTransferenciaDto(t.activa(), limpio(t.banco()), limpio(t.titular()),
+                limpio(t.clabe()), limpio(t.cuenta()), limpio(t.instrucciones()));
+        if (nuevo.equals(com.nexora.sport.dto.DatosTransferenciaDto.de(c))) return;
+        if (!tenantScope.isSupervisorOSuperior(actor)) {
+            throw new IllegalStateException("Solo el dueño puede cambiar la cuenta para transferencias");
+        }
+        if (nuevo.clabe() != null && !com.nexora.sport.util.Clabe.esValida(nuevo.clabe())) {
+            throw new FieldConflictException("transferencia.clabe", "Esa CLABE no es válida: revisa los 18 números");
+        }
+        if (nuevo.activa() && (nuevo.banco() == null || nuevo.titular() == null || (nuevo.clabe() == null && nuevo.cuenta() == null))) {
+            throw new IllegalArgumentException("Para recibir transferencias captura el banco, el titular y la CLABE (o la cuenta)");
+        }
+        c.setTransferenciaActiva(nuevo.activa());
+        c.setTransferenciaBanco(nuevo.banco());
+        c.setTransferenciaTitular(nuevo.titular());
+        c.setTransferenciaClabe(nuevo.clabe());
+        c.setTransferenciaCuenta(nuevo.cuenta());
+        c.setTransferenciaInstrucciones(nuevo.instrucciones());
+    }
+
+    private static String limpio(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    /** Las reglas de credito (modulo, limite, intereses) solo las cambia el Dueño. */
+    private void validarCambioDeCreditos(Usuario actor, Centro c, CentroRequest r) {
+        if (r.creditosActivo() == null || tenantScope.isSupervisorOSuperior(actor)) return;
+        boolean igual = r.creditosActivo() == c.isCreditosActivo()
+                && igual(positivo(r.creditoLimiteAlumno()), c.getCreditoLimiteAlumno())
+                && igual(positivo(r.creditoInteresVenta()), c.getCreditoInteresVenta())
+                && igual(positivo(r.creditoInteresDeuda()), c.getCreditoInteresDeuda())
+                && (c.getCreditoInteresDeuda() == null || java.util.Objects.equals(r.creditoInteresDeudaDias(), c.getCreditoInteresDeudaDias()));
+        if (!igual) throw new IllegalStateException("Solo el dueño puede cambiar las reglas de los créditos");
+    }
+
+    private static java.math.BigDecimal positivo(java.math.BigDecimal n) {
+        return n != null && n.signum() > 0 ? n : null;
+    }
+
+    private static boolean igual(java.math.BigDecimal a, java.math.BigDecimal b) {
+        return a == null || b == null ? a == b : a.compareTo(b) == 0;
     }
 
     private String slugify(String nombre) {
@@ -175,6 +243,8 @@ public class CentroService {
                 c.isNotificacionesEmailActivo(), c.isNotificacionesInternoActivo(),
                 c.getNotificacionesDiasAntesVencimiento(), c.getNotificacionesHorasAntesClase(),
                 c.getHoraCierreAutomaticoCorte(), c.isConteoCiego(), c.isOperaDomingos(),
-                c.isCreditosActivo(), c.getCreditoLimiteAlumno());
+                c.isCreditosActivo(), c.getCreditoLimiteAlumno(),
+                c.getCreditoInteresVenta(), c.getCreditoInteresDeuda(), c.getCreditoInteresDeudaDias(),
+                c.isApartadosPagoTarjeta(), com.nexora.sport.dto.DatosTransferenciaDto.de(c));
     }
 }

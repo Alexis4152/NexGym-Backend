@@ -23,5 +23,14 @@ public record MembresiaRequest(
         /** Sucursal donde prefiere tomar clases (regla de inicio por clase disponible hoy). Null = la del alumno. */
         Long sucursalPreferidaId,
         /** Recepcion le advirtio al alumno lo de los horarios; obligatorio si ya tiene otra membresia vigente. */
-        Boolean aceptaAvisoCruce
-) {}
+        Boolean aceptaAvisoCruce,
+        /** Solo con metodoPago CREDITO; mismo significado que en MembresiaRenovarRequest. */
+        @Size(max = 80) String creditoQr,
+        Boolean creditoIdentificacionValidada,
+        @PositiveOrZero @DecimalMax(value = Limites.DINERO_10_2, message = Limites.MSG_DINERO_10_2) @Digits(integer = Limites.DINERO_10_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal creditoAbono,
+        String creditoMetodoAbono
+) {
+    public CobroCreditoDto credito() {
+        return new CobroCreditoDto(creditoQr, creditoIdentificacionValidada, creditoAbono, creditoMetodoAbono, montoPagoInicial);
+    }
+}

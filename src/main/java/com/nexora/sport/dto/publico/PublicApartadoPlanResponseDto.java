@@ -8,5 +8,6 @@ public record PublicApartadoPlanResponseDto(
         String estado,
         BigDecimal montoAnticipo,
         BigDecimal precioPlan,
-        LocalDateTime solicitadoEn
+        LocalDateTime solicitadoEn,
+        String metodoAnticipo
 ) {}

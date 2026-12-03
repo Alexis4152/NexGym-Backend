@@ -26,8 +26,8 @@ import java.util.Set;
 
 /**
  * Apartado de un plan de membresia desde la tienda publica: el cliente paga un anticipo
- * del 20% con tarjeta (pago simulado, sin pasarela conectada todavia -- seccion 41 del
- * encargo) para reservar su lugar. Al presentarse, el staff lo CONVIERTE: liga el apartado
+ * del 20% con tarjeta (simulado; solo si el SUPER_ADMIN lo habilita) o por transferencia (el
+ * centro valida el deposito) para reservar su lugar. Al presentarse, el staff lo CONVIERTE: liga el apartado
  * a un alumno (existente o nuevo) y da de alta la Membresia real, con el anticipo ya
  * registrado como su primer pago (sin volver a cobrarlo ni duplicarlo en Caja).
  */
@@ -50,13 +50,21 @@ public class ApartadoPlanService {
     private final NotificacionService notificacionService;
     private final TenantScope tenantScope;
     private final ReglaMembresiasDelAlumno reglaMembresias;
+    private final FileStorageService fileStorageService;
+    private final BloqueoFilas bloqueoFilas;
+
+    private static final Set<String> COMPROBANTE_TIPOS = Set.of("image/png", "image/jpeg", "image/webp");
+    private static final long COMPROBANTE_MAX = 5L * 1024 * 1024;
 
     public ApartadoPlanService(ApartadoPlanRepository apartadoPlanRepository, MembresiaPlanRepository membresiaPlanRepository,
                                 MembresiaRepository membresiaRepository, CentroRepository centroRepository,
                                 UsuarioRepository usuarioRepository, AlumnoRepository alumnoRepository,
                                 CajaService cajaService, MailService mailService, AlumnoService alumnoService,
                                 MembresiaService membresiaService, NotificacionService notificacionService,
-                                TenantScope tenantScope, ReglaMembresiasDelAlumno reglaMembresias) {
+                                TenantScope tenantScope, ReglaMembresiasDelAlumno reglaMembresias,
+                                FileStorageService fileStorageService, BloqueoFilas bloqueoFilas) {
+        this.fileStorageService = fileStorageService;
+        this.bloqueoFilas = bloqueoFilas;
         this.reglaMembresias = reglaMembresias;
         this.apartadoPlanRepository = apartadoPlanRepository;
         this.membresiaPlanRepository = membresiaPlanRepository;
@@ -74,7 +82,8 @@ public class ApartadoPlanService {
 
     // ---------------------------------------------------------------- publico
     @Transactional
-    public PublicApartadoPlanResponseDto crearPublico(String slug, ApartadoPlanRequest request) {
+    public PublicApartadoPlanResponseDto crearPublico(String slug, ApartadoPlanRequest request,
+                                                     org.springframework.web.multipart.MultipartFile comprobante) {
         Centro centro = centroRepository.findBySlugPublicoAndActivoTrue(slug)
                 .filter(Centro::isApartadosActivo)
                 .orElseThrow(() -> new ResourceNotFoundException("Apartados no disponibles"));
@@ -89,6 +98,11 @@ public class ApartadoPlanService {
                 throw new IllegalStateException("Este plan ya no tiene cupo disponible");
             }
         }
+        MetodoPago metodo;
+        if (MetodoPago.TARJETA.name().equals(request.metodoAnticipo()) && centro.isApartadosPagoTarjeta()) metodo = MetodoPago.TARJETA;
+        else if (MetodoPago.TRANSFERENCIA.name().equals(request.metodoAnticipo()) && centro.isTransferenciaActiva()) metodo = MetodoPago.TRANSFERENCIA;
+        else throw new IllegalStateException("Ese método de pago no está disponible en este centro");
+        boolean porTransferencia = metodo == MetodoPago.TRANSFERENCIA;
         boolean avisoCruce = reglaMembresias.validarApartadoPublico(centro, plan, request.clienteEmail(),
                 request.aceptaAvisoCruce());
 
@@ -104,23 +118,50 @@ public class ApartadoPlanService {
         apartado.setClienteEmail(request.clienteEmail());
         apartado.setNotas(request.notas());
         apartado.setEstado(EstadoApartadoPlan.PENDIENTE);
+        apartado.setMetodoAnticipo(metodo);
         apartado = apartadoPlanRepository.save(apartado);
 
-        MovimientoFinanciero movimiento = cajaService.registrarIngresoDeApartadoPlan(centro.getId(), apartado, apartado.getMontoAnticipo());
-        apartado.setMovimientoFinancieroId(movimiento.getId());
+        if (porTransferencia) {
+            if (comprobante != null && !comprobante.isEmpty()) {
+                apartado.setComprobanteUrl(fileStorageService.guardar("apartados-comprobantes", apartado.getId(), comprobante,
+                        COMPROBANTE_TIPOS, COMPROBANTE_MAX));
+            }
+        } else {
+            apartado.setMovimientoFinancieroId(
+                    cajaService.registrarIngresoDeApartadoPlan(centro.getId(), apartado, apartado.getMontoAnticipo(), null).getId());
+        }
         apartado = apartadoPlanRepository.save(apartado);
 
         for (Usuario staff : staffParaNotificar(centro.getId())) {
             mailService.send(MailService.Remitente.de(apartado.getCentro()), staff.getEmail(), "Nueva solicitud de apartado de plan #" + apartado.getId(),
                     "Cliente: " + apartado.getClienteNombre() + " (" + apartado.getClienteTelefono() + ", " + apartado.getClienteEmail() + ")\n"
                             + "Plan: " + apartado.getPlanNombreSnapshot() + " ($" + apartado.getPrecioPlanSnapshot() + ")\n"
-                            + "Anticipo pagado con tarjeta: $" + apartado.getMontoAnticipo() + "\n\n"
-                            + "Revisa la solicitud desde Apartados o Membresias y da de alta su membresia cuando se presente.");
+                            + (porTransferencia
+                                ? "Anticipo por transferencia: $" + apartado.getMontoAnticipo()
+                                    + (apartado.getComprobanteUrl() != null ? " (subió su comprobante)" : " (sin comprobante)") + "\n\n"
+                                    + "Revisa que el depósito haya llegado y valídalo en Membresías > Apartados en línea."
+                                : "Anticipo pagado con tarjeta: $" + apartado.getMontoAnticipo() + "\n\n"
+                                    + "Revisa la solicitud desde Apartados o Membresias y da de alta su membresia cuando se presente."));
         }
         notificacionService.notificarApartadoPlanNuevo(apartado);
+        if (porTransferencia) {
+            mailService.send(MailService.Remitente.de(centro), apartado.getClienteEmail(), "Tu apartado #" + apartado.getId() + " en " + centro.getNombre(),
+                    "Apartaste el plan \"" + apartado.getPlanNombreSnapshot() + "\".\n\n"
+                            + "Anticipo por transferir: $" + apartado.getMontoAnticipo() + "\n" + datosDeCuenta(centro)
+                            + "Concepto: Apartado " + apartado.getId() + "\n\n"
+                            + "Cuando revisemos que el depósito llegó te avisaremos por correo. Guarda tu comprobante: "
+                            + "lo tendrás que mostrar al presentarte.");
+        }
 
         return new PublicApartadoPlanResponseDto(apartado.getId(), apartado.getEstado().name(), apartado.getMontoAnticipo(),
-                apartado.getPrecioPlanSnapshot(), apartado.getSolicitadoEn());
+                apartado.getPrecioPlanSnapshot(), apartado.getSolicitadoEn(), metodo.name());
+    }
+
+    private static String datosDeCuenta(Centro c) {
+        return "Banco: " + c.getTransferenciaBanco() + "\nTitular: " + c.getTransferenciaTitular() + "\n"
+                + (c.getTransferenciaClabe() != null ? "CLABE: " + c.getTransferenciaClabe() + "\n" : "")
+                + (c.getTransferenciaCuenta() != null ? "Cuenta o tarjeta: " + c.getTransferenciaCuenta() + "\n" : "")
+                + (c.getTransferenciaInstrucciones() != null ? c.getTransferenciaInstrucciones() + "\n" : "");
     }
 
     // ---------------------------------------------------------------- admin
@@ -154,9 +195,33 @@ public class ApartadoPlanService {
         return apartadoPlanRepository.countByCentroIdAndEstado(tenantScope.scopeId(actor), EstadoApartadoPlan.PENDIENTE);
     }
 
+    /** Alguien del centro reviso que la transferencia llego: hasta aqui se registra el ingreso del anticipo. */
+    @Transactional
+    public ApartadoPlanDto validarAnticipo(Long id, Usuario actor) {
+        ApartadoPlan apartado = bloquear(id, actor);
+        if (apartado.getEstado() != EstadoApartadoPlan.PENDIENTE) throw new IllegalStateException("Este apartado ya fue procesado");
+        if (apartado.anticipoCobrado()) throw new IllegalStateException("El anticipo de este apartado ya está validado");
+        Usuario quien = usuarioRepository.getReferenceById(actor.getId());
+        apartado.setMovimientoFinancieroId(cajaService.registrarIngresoDeApartadoPlan(apartado.getCentro().getId(), apartado,
+                apartado.getMontoAnticipo(), quien).getId());
+        apartado.setAnticipoValidadoPor(quien);
+        apartado.setAnticipoValidadoEn(LocalDateTime.now());
+        apartado = apartadoPlanRepository.save(apartado);
+        mailService.send(MailService.Remitente.de(apartado.getCentro()), apartado.getClienteEmail(),
+                "Recibimos tu anticipo del apartado #" + apartado.getId(),
+                "Ya validamos tu transferencia de $" + apartado.getMontoAnticipo() + " por el plan \"" + apartado.getPlanNombreSnapshot()
+                        + "\".\nPreséntate para completar tu inscripción y muestra tu comprobante.");
+        return toDto(apartado);
+    }
+
+    /** Del centro y bloqueado: validar, convertir o cancelar dos veces a la vez no duplica nada. */
+    private ApartadoPlan bloquear(Long id, Usuario actor) {
+        return bloqueoFilas.bloquear(ApartadoPlan.class, buscarDelCentro(id, actor).getId(), "Apartado de plan no encontrado");
+    }
+
     @Transactional
     public ApartadoPlanDto cancelar(Long id, Usuario actor, ApartadoPlanCancelRequest request) {
-        ApartadoPlan apartado = buscarDelCentro(id, actor);
+        ApartadoPlan apartado = bloquear(id, actor);
         if (apartado.getEstado() != EstadoApartadoPlan.PENDIENTE) {
             throw new IllegalStateException("Este apartado ya fue procesado");
         }
@@ -172,7 +237,8 @@ public class ApartadoPlanService {
         mailService.send(MailService.Remitente.de(apartado.getCentro()), apartado.getClienteEmail(), "Tu apartado de plan #" + apartado.getId() + " fue cancelado",
                 "Tu reserva del plan \"" + apartado.getPlanNombreSnapshot() + "\" fue cancelada."
                         + (request.motivo() != null ? ("\nMotivo: " + request.motivo()) : "")
-                        + "\nTu anticipo de $" + apartado.getMontoAnticipo() + " te sera reembolsado por el centro.");
+                        + (apartado.anticipoCobrado() ? "\nTu anticipo de $" + apartado.getMontoAnticipo() + " te sera reembolsado por el centro."
+                            : "\nSi ya transferiste tu anticipo, comunícate con el centro."));
         return toDto(apartado);
     }
 
@@ -202,9 +268,18 @@ public class ApartadoPlanService {
      */
     @Transactional
     public ApartadoPlanDto convertir(Long id, Usuario actor, ConvertirApartadoPlanRequest request) {
-        ApartadoPlan apartado = buscarDelCentro(id, actor);
+        ApartadoPlan apartado = bloquear(id, actor);
         if (apartado.getEstado() != EstadoApartadoPlan.PENDIENTE) {
             throw new IllegalStateException("Este apartado ya fue procesado");
+        }
+        if (!apartado.anticipoCobrado()) {
+            throw new IllegalStateException("Primero valida que el depósito del anticipo haya llegado");
+        }
+        if (apartado.metodoAnticipoEfectivo() == MetodoPago.TRANSFERENCIA) {
+            if (!Boolean.TRUE.equals(request.comprobanteMostrado())) {
+                throw new IllegalArgumentException("Pide el comprobante de la transferencia y marca la casilla");
+            }
+            apartado.setComprobanteMostrado(true);
         }
         boolean existente = request.alumnoId() != null;
         if (existente == (request.nuevoAlumno() != null)) {
@@ -222,14 +297,14 @@ public class ApartadoPlanService {
             AlumnoDto creado = alumnoService.crear(actor, new AlumnoRequest(
                     n.nombre().trim(), n.fechaNacimiento(), blankToNull(n.telefono()), blankToNull(n.email()),
                     null, null, "Alta desde apartado en linea #" + apartado.getId(), null,
-                    disciplinasInteres, n.sucursalId()));
+                    disciplinasInteres, n.sucursalId(), n.menorDeEdad(), n.tutorNombre(), n.telefonoCompartido()));
             alumno = alumnoRepository.findById(creado.id()).orElseThrow();
         }
 
         Membresia membresia = membresiaService.crearDesdeApartadoPlan(actor, alumno, apartado.getPlan(),
                 request.fechaInicio(), request.descuento(), request.disciplinaIds(),
-                apartado.getMontoAnticipo(), apartado.getMovimientoFinancieroId(),
-                request.montoPagoAdicional(), request.metodoPago(), request.sucursalPreferidaId(), request.aceptaAvisoCruce());
+                apartado.getMontoAnticipo(), apartado.metodoAnticipoEfectivo(), apartado.getMovimientoFinancieroId(),
+                request.montoPagoAdicional(), request.metodoPago(), request.credito(), request.sucursalPreferidaId(), request.aceptaAvisoCruce());
 
         apartado.setEstado(EstadoApartadoPlan.CONVERTIDO);
         apartado.setConvertidoPor(actor);
@@ -261,7 +336,10 @@ public class ApartadoPlanService {
                 a.getAlumno() != null ? a.getAlumno().getId() : null,
                 a.getAlumno() != null ? a.getAlumno().getNombre() : null,
                 a.getMembresiaId(),
-                a.getAvisoCruceAceptadoEn()
+                a.getAvisoCruceAceptadoEn(),
+                a.metodoAnticipoEfectivo().name(), a.getComprobanteUrl(), a.anticipoCobrado(),
+                a.getAnticipoValidadoPor() != null ? a.getAnticipoValidadoPor().getNombre() : null, a.getAnticipoValidadoEn(),
+                Boolean.TRUE.equals(a.getComprobanteMostrado())
         );
     }
 }

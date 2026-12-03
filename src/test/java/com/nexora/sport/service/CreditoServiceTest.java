@@ -52,8 +52,10 @@ class CreditoServiceTest {
         alumno = new Alumno();
         alumno.setId(7L);
         alumno.setNombre("Ana");
+        alumno.setTelefono("5553010010");
         alumno.setCentro(centro);
         alumno.setCodigoQr(QR);
+        alumno.setCreditoAutorizado(true);
         Rol rol = new Rol();
         rol.setNivel(NivelJerarquia.OPERATIVO);
         rol.setPermisos(new HashSet<>(Set.of(Permiso.CREDITOS_OTORGAR, Permiso.CREDITOS_COBRAR)));
@@ -61,6 +63,7 @@ class CreditoServiceTest {
         cajero.setId(5L);
         cajero.setRol(rol);
 
+        when(movimientoRepository.saldo(7L)).thenReturn(BigDecimal.ZERO);
         when(tenantScope.scopeId(any())).thenReturn(1L);
         when(centroRepository.findById(1L)).thenReturn(Optional.of(centro));
         when(alumnoRepository.findByCodigoQrAndDeletedAtIsNull(QR)).thenReturn(Optional.of(alumno));
@@ -75,12 +78,12 @@ class CreditoServiceTest {
     @Test
     void sinElModuloActivoNoSeVendeACredito() {
         centro.setCreditosActivo(false);
-        assertThrows(IllegalStateException.class, () -> service.validarVenta(cajero, QR, new BigDecimal("100"), null));
+        assertThrows(IllegalStateException.class, () -> service.validarVenta(cajero, QR, null, null, new BigDecimal("100"), null));
     }
 
     @Test
     void sinQrNoHayCredito() {
-        assertThrows(IllegalArgumentException.class, () -> service.validarVenta(cajero, "  ", new BigDecimal("100"), null));
+        assertThrows(IllegalArgumentException.class, () -> service.validarVenta(cajero, "  ", null, null, new BigDecimal("100"), null));
     }
 
     @Test
@@ -88,7 +91,7 @@ class CreditoServiceTest {
         Centro otro = new Centro();
         otro.setId(9L);
         alumno.setCentro(otro);
-        assertThrows(ResourceNotFoundException.class, () -> service.validarVenta(cajero, QR, new BigDecimal("100"), null));
+        assertThrows(ResourceNotFoundException.class, () -> service.validarVenta(cajero, QR, null, null, new BigDecimal("100"), null));
     }
 
     @Test
@@ -96,22 +99,85 @@ class CreditoServiceTest {
         centro.setCreditoLimiteAlumno(new BigDecimal("500"));
         when(movimientoRepository.saldo(7L)).thenReturn(new BigDecimal("400"));
         IllegalStateException e = assertThrows(IllegalStateException.class,
-                () -> service.validarVenta(cajero, QR, new BigDecimal("200"), null));
+                () -> service.validarVenta(cajero, QR, null, null, new BigDecimal("200"), null));
         assertTrue(e.getMessage().contains("límite"));
         // Si deja 100, queda en 500: justo el limite.
-        assertEquals(alumno, service.validarVenta(cajero, QR, new BigDecimal("200"), new BigDecimal("100")));
+        assertEquals(alumno, service.validarVenta(cajero, QR, null, null, new BigDecimal("200"), new BigDecimal("100")));
+    }
+
+    @Test
+    void sinCreditoAutorizadoSeMandaConElAdministradorAntesDeVerLaDeuda() {
+        alumno.setCreditoAutorizado(false);
+        centro.setCreditoLimiteAlumno(new BigDecimal("500"));
+        when(movimientoRepository.saldo(7L)).thenReturn(new BigDecimal("900"));
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> service.validarVenta(cajero, QR, null, null, new BigDecimal("10"), null));
+        assertTrue(e.getMessage().contains("administrador"));
+    }
+
+    @Test
+    void alLlegarAlLimiteTieneQueAbonarAunqueDejeTodoPagado() {
+        centro.setCreditoLimiteAlumno(new BigDecimal("500"));
+        when(movimientoRepository.saldo(7L)).thenReturn(new BigDecimal("500"));
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> service.validarVenta(cajero, QR, null, null, new BigDecimal("10"), new BigDecimal("10")));
+        assertTrue(e.getMessage().contains("abonar"));
+    }
+
+    @Test
+    void elInteresDeLaCompraCuentaParaElLimite() {
+        centro.setCreditoLimiteAlumno(new BigDecimal("500"));
+        centro.setCreditoInteresVenta(new BigDecimal("10"));
+        when(movimientoRepository.saldo(7L)).thenReturn(new BigDecimal("400"));
+        assertThrows(IllegalStateException.class, () -> service.validarVenta(cajero, QR, null, null, new BigDecimal("100"), null));
+        assertEquals(alumno, service.validarVenta(cajero, QR, null, null, new BigDecimal("90"), null));
+        assertEquals(new BigDecimal("9.00"), service.interesDeVenta(centro, new BigDecimal("90")));
+    }
+
+    @Test
+    void soloQuienTienePermisoAutorizaCreditos() {
+        assertThrows(IllegalStateException.class, () -> service.autorizar(cajero, 7L, false));
+        cajero.getRol().getPermisos().add(Permiso.CREDITOS_AUTORIZAR);
+        assertFalse(service.autorizar(cajero, 7L, false).autorizado());
+    }
+
+    @Test
+    void sinQrNecesitaTelefonoRegistrado() {
+        alumno.setTelefono(null);
+        var e = assertThrows(IllegalArgumentException.class, () -> service.validarVenta(cajero, null, 7L, true, new BigDecimal("100"), null));
+        assertTrue(e.getMessage().contains("no tiene tel"));
+    }
+
+    @Test
+    void sinQrSoloSiSeValidoSuIdentificacion() {
+        BigDecimal cien = new BigDecimal("100");
+        assertThrows(IllegalArgumentException.class, () -> service.validarVenta(cajero, null, 7L, null, cien, null));
+        assertThrows(IllegalArgumentException.class, () -> service.validarVenta(cajero, null, 7L, false, cien, null));
+        assertEquals(alumno, service.validarVenta(cajero, null, 7L, true, cien, null));
+    }
+
+    @Test
+    void conIdentificacionNoSeSaltaElCreditoAutorizadoNiElCentro() {
+        BigDecimal cien = new BigDecimal("100");
+        alumno.setCreditoAutorizado(false);
+        assertThrows(IllegalStateException.class, () -> service.validarVenta(cajero, null, 7L, true, cien, null));
+        alumno.setCreditoAutorizado(true);
+        Centro otro = new Centro();
+        otro.setId(9L);
+        alumno.setCentro(otro);
+        assertThrows(ResourceNotFoundException.class, () -> service.validarVenta(cajero, null, 7L, true, cien, null));
     }
 
     @Test
     void loQueDejaNoPasaDelTotal() {
         assertThrows(IllegalArgumentException.class,
-                () -> service.validarVenta(cajero, QR, new BigDecimal("100"), new BigDecimal("150")));
+                () -> service.validarVenta(cajero, QR, null, null, new BigDecimal("100"), new BigDecimal("150")));
     }
 
     @Test
     void sinPermisoNoSeOtorga() {
         cajero.getRol().setPermisos(new HashSet<>());
-        assertThrows(IllegalStateException.class, () -> service.validarVenta(cajero, QR, new BigDecimal("100"), null));
+        assertThrows(IllegalStateException.class, () -> service.validarVenta(cajero, QR, null, null, new BigDecimal("100"), null));
     }
 
     @Test
@@ -122,11 +188,13 @@ class CreditoServiceTest {
     }
 
     @Test
-    void abonoEnEfectivoPideCorteAbierto() {
+    void cualquierAbonoPideCorteAbierto() {
         when(movimientoRepository.saldo(7L)).thenReturn(new BigDecimal("300"));
         when(corteRepository.findFirstByUsuarioIdAndEstado(5L, EstadoCorteCaja.ABIERTO)).thenReturn(Optional.empty());
-        assertThrows(IllegalStateException.class,
-                () -> service.abonar(cajero, 7L, new AbonoRequest(new BigDecimal("100"), "EFECTIVO", new BigDecimal("100"), null)));
+        for (String metodo : new String[]{"EFECTIVO", "TARJETA", "TRANSFERENCIA"}) {
+            assertThrows(IllegalStateException.class,
+                    () -> service.abonar(cajero, 7L, new AbonoRequest(new BigDecimal("100"), metodo, new BigDecimal("100"), null)));
+        }
     }
 
     @Test

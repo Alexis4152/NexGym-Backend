@@ -19,5 +19,11 @@ public record AlumnoDto(
         String estado,
         LocalDate fechaIngreso,
         Set<Long> disciplinaIds,
-        Set<String> disciplinaNombres
+        Set<String> disciplinaNombres,
+        /** El dueño le permite comprar a credito. */
+        boolean creditoAutorizado,
+        /** Menor de edad: telefono es el de su padre o tutor. */
+        boolean menorDeEdad,
+        String tutorNombre,
+        boolean telefonoCompartido
 ) {}

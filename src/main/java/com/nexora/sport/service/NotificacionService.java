@@ -568,6 +568,8 @@ public class NotificacionService {
         Map<String, String> v = mapOf("cliente", a.getClienteNombre(), "telefono", a.getClienteTelefono(),
                 "plan", a.getPlanNombreSnapshot(),
                 "anticipo", a.getMontoAnticipo().setScale(2, java.math.RoundingMode.HALF_UP).toString(),
+                "pago", a.anticipoCobrado() ? "con tarjeta. Da de alta su membresía cuando se presente"
+                        : "por transferencia. Valida que el depósito llegó antes de darla de alta",
                 "folio", String.valueOf(a.getId()));
         crear(centro, TipoNotificacion.ADMIN_APARTADO_PLAN_NUEVO, TipoDestinatario.CENTRO_ADMIN, null, null,
                 Seccion.TIENDA, null,

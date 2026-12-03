@@ -101,10 +101,27 @@ public class MigracionesUnaVez implements CommandLineRunner {
 
         permisosCreditos();
 
+        // Interes de creditos (tipo nuevo, sin usuario cuando lo carga el sistema) y venta a credito
+        // sin pago: no necesita corte de caja.
+        aplicar("2026-12-creditos-interes-y-sin-corte",
+                "alter table creditos_movimientos drop constraint if exists creditos_movimientos_tipo_check; " +
+                "alter table creditos_movimientos alter column registrado_por drop not null; " +
+                "alter table ventas alter column corte_caja_id drop not null");
+        aplicar("2026-12-creditos-autorizar-al-dueno",
+                "insert into role_permisos (role_id, permiso) " +
+                "select r.id, 'CREDITOS_AUTORIZAR' from roles r where r.nivel in ('SUPERVISOR', 'SUPER_ADMIN') " +
+                "and not exists (select 1 from role_permisos rp where rp.role_id = r.id and rp.permiso = 'CREDITOS_AUTORIZAR')");
+
         // Instalaciones que ya tenian direccion propia la conservan; las demas usan la de su sucursal.
         // Pantallas de acceso que ya existian: un enlace propio para cada una (se puede cambiar).
         aplicar("2026-12-enlace-pantallas",
                 "update dispositivos_acceso set enlace = 'acceso-' || id where enlace is null and activo = true");
+
+        // Telefono unico por alumno: AlumnoService lo valida con mensaje claro; esto cubre dos altas a la vez.
+        // Los alumnos de antes quedan con clave null (puede haber repetidos) hasta que cambien su numero.
+        aplicar("2026-12-alumno-telefono-unico",
+                "create unique index if not exists ux_alumnos_telefono on alumnos (centro_id, telefono_clave) " +
+                "where telefono_clave is not null and deleted_at is null");
 
         aplicar("2026-11-lugares-direccion-sucursal",
                 "update lugares set usa_direccion_sucursal = false where direccion is not null and trim(direccion) <> ''");

@@ -28,13 +28,27 @@ public record ConvertirApartadoPlanRequest(
         String metodoPago,
         Long sucursalPreferidaId,
         /** Recepcion le advirtio al alumno lo de los horarios; obligatorio si ya tiene otra membresia vigente. */
-        Boolean aceptaAvisoCruce
+        Boolean aceptaAvisoCruce,
+        /** TRANSFERENCIA: el cliente mostro su comprobante (obligatorio para dar de alta). */
+        Boolean comprobanteMostrado,
+        /** metodoPago CREDITO: ver CobroCreditoDto; en efectivo, montoPagoAdicional = lo que entrega. */
+        @Size(max = 80) String creditoQr,
+        Boolean creditoIdentificacionValidada,
+        @PositiveOrZero @DecimalMax(value = Limites.DINERO_10_2, message = Limites.MSG_DINERO_10_2) @Digits(integer = Limites.DINERO_10_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal creditoAbono,
+        String creditoMetodoAbono
 ) {
+    public CobroCreditoDto credito() {
+        return new CobroCreditoDto(creditoQr, creditoIdentificacionValidada, creditoAbono, creditoMetodoAbono, montoPagoAdicional);
+    }
+
     public record NuevoAlumno(
             @NotBlank @Size(max = 150) String nombre,
             @Size(max = 30) String telefono,
             @Email @Size(max = 150) String email,
             LocalDate fechaNacimiento,
-            Long sucursalId
+            Long sucursalId,
+            Boolean menorDeEdad,
+            @Size(max = 150) String tutorNombre,
+            Boolean telefonoCompartido
     ) {}
 }

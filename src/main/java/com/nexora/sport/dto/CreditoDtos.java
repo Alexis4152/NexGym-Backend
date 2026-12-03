@@ -16,11 +16,20 @@ public final class CreditoDtos {
      *
      * @param limite     deuda maxima del centro (null = sin limite)
      * @param disponible lo que todavia puede deber (null = sin limite)
+     * @param interesVenta % que se suma a lo que se lleve a credito (null = nada)
+     * @param bloqueo    por que no se le vende a credito: NO_AUTORIZADO, INACTIVO o LIMITE (null = si se puede)
      */
     public record CuentaDto(Long alumnoId, String nombre, String fotoUrl, String estado, BigDecimal saldo,
-                            BigDecimal limite, BigDecimal disponible) {}
+                            BigDecimal limite, BigDecimal disponible, boolean autorizado, BigDecimal interesVenta,
+                            String bloqueo, String mensajeBloqueo) {}
 
-    public record MovimientoDto(Long id, String tipo, BigDecimal monto, Long ventaId, String metodoPago,
+    /** Alumno encontrado por nombre o telefono: lo necesario para compararlo con su identificacion (sin su deuda). */
+    public record AlumnoCreditoDto(Long alumnoId, String nombre, String fotoUrl, String telefono, java.time.LocalDate fechaNacimiento,
+                                   boolean menorDeEdad, String tutorNombre) {}
+
+    public record AutorizarRequest(@NotNull Boolean autorizado) {}
+
+    public record MovimientoDto(Long id, String tipo, BigDecimal monto, Long ventaId, Long pagoMembresiaId, String metodoPago,
                                 BigDecimal montoRecibido, BigDecimal cambio, Long corteCajaId, String nota,
                                 String registradoPorNombre, LocalDateTime createdAt, boolean cancelado,
                                 LocalDateTime canceladoEn, String canceladoPorNombre, String motivoCancelacion) {}

@@ -80,4 +80,12 @@ public class UsuarioController {
         return ApiResponse.ok("Permisos de descuentos actualizados", usuarioService.actualizarPermisosDescuento(actor, id,
                 Boolean.TRUE.equals(body.get("configurar")), Boolean.TRUE.equals(body.get("aplicar"))));
     }
+
+    /** Permisos de creditos de esta persona (solo el Dueño). Body: {"otorgar": bool, "autorizar": bool}. */
+    @PutMapping("/{id}/permisos-credito")
+    public ApiResponse<UsuarioDto> actualizarPermisosCredito(@AuthenticationPrincipal Usuario actor, @PathVariable Long id,
+                                                             @RequestBody Map<String, Boolean> body) {
+        return ApiResponse.ok("Permisos de crédito actualizados", usuarioService.actualizarPermisosCredito(actor, id,
+                Boolean.TRUE.equals(body.get("otorgar")), Boolean.TRUE.equals(body.get("autorizar"))));
+    }
 }

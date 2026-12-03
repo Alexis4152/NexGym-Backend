@@ -19,5 +19,9 @@ public record AlumnoRequest(
         String estado,
         Set<Long> disciplinaIds,
         /** Sucursal donde se inscribe. Null = sin asignar (visible centro-wide). Obligatorio si quien lo crea esta acotado a una sucursal. */
-        Long sucursalId
+        Long sucursalId,
+        /** Menor de edad: telefono es el de su padre o tutor, que puede compartir con sus hermanos. */
+        Boolean menorDeEdad,
+        @Size(max = 150) String tutorNombre,
+        Boolean telefonoCompartido
 ) {}

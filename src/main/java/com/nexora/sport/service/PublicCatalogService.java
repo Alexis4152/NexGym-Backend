@@ -54,7 +54,8 @@ public class PublicCatalogService {
         Centro centro = resolverCentroApartados(slug);
         return new PublicCentroDto(centro.getNombre(), centro.getLogoUrl(), centro.getColorPrimario(),
                 centro.getTelefono(), centro.getDireccion(), centro.getEmailContacto(),
-                centro.getHorasApartadoDefault(), centro.isApartadosActivo());
+                centro.getHorasApartadoDefault(), centro.isApartadosActivo(), centro.isApartadosPagoTarjeta(),
+                centro.isTransferenciaActiva() ? com.nexora.sport.dto.DatosTransferenciaDto.de(centro) : null);
     }
 
     /** Agrupa por nombre (seccion 31 del encargo): ahora cada sucursal tiene su propio

@@ -43,17 +43,17 @@ public interface PagoMembresiaRepository extends JpaRepository<PagoMembresia, Lo
 
     @Query("select coalesce(sum(p.monto), 0) from PagoMembresia p " +
            "where p.membresia.centro.id = :centroId and p.estado = com.nexora.sport.model.EstadoPago.VALIDO " +
-           "and p.fecha between :desde and :hasta")
+           "and p.metodoPago <> com.nexora.sport.model.MetodoPago.CREDITO and p.fecha between :desde and :hasta")
     BigDecimal sumValidoByCentroAndRango(@Param("centroId") Long centroId, @Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta);
 
     @Query("select p.registradoPor.id, p.registradoPor.nombre, count(p), coalesce(sum(p.monto), 0) from PagoMembresia p " +
            "where p.membresia.centro.id = :centroId and p.estado = com.nexora.sport.model.EstadoPago.VALIDO " +
-           "and p.fecha between :desde and :hasta and p.registradoPor is not null " +
+           "and p.metodoPago <> com.nexora.sport.model.MetodoPago.CREDITO and p.fecha between :desde and :hasta and p.registradoPor is not null " +
            "group by p.registradoPor.id, p.registradoPor.nombre")
     List<Object[]> operacionesPorUsuario(@Param("centroId") Long centroId, @Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta);
 
     @Query("select cast(p.metodoPago as string), count(p), coalesce(sum(p.monto), 0) from PagoMembresia p " +
            "where p.membresia.centro.id = :centroId and p.estado = com.nexora.sport.model.EstadoPago.VALIDO " +
-           "and p.fecha between :desde and :hasta group by p.metodoPago order by sum(p.monto) desc")
+           "and p.metodoPago <> com.nexora.sport.model.MetodoPago.CREDITO and p.fecha between :desde and :hasta group by p.metodoPago order by sum(p.monto) desc")
     List<Object[]> sumPorMetodoPago(@Param("centroId") Long centroId, @Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta);
 }

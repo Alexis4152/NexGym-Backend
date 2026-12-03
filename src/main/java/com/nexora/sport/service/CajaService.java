@@ -44,12 +44,13 @@ public class CajaService {
     private final FileStorageService fileStorageService;
     private final TenantScope tenantScope;
     private final NotificacionService notificacionService;
+    private final CorteCajaRepository corteCajaRepository;
 
     public CajaService(CategoriaMovimientoRepository categoriaRepository, MovimientoFinancieroRepository movimientoRepository,
                         CentroRepository centroRepository, AlumnoRepository alumnoRepository,
                         ProveedorRepository proveedorRepository, SucursalRepository sucursalRepository,
                         FileStorageService fileStorageService, TenantScope tenantScope,
-                        NotificacionService notificacionService) {
+                        NotificacionService notificacionService, CorteCajaRepository corteCajaRepository) {
         this.categoriaRepository = categoriaRepository;
         this.movimientoRepository = movimientoRepository;
         this.centroRepository = centroRepository;
@@ -59,6 +60,7 @@ public class CajaService {
         this.fileStorageService = fileStorageService;
         this.tenantScope = tenantScope;
         this.notificacionService = notificacionService;
+        this.corteCajaRepository = corteCajaRepository;
     }
 
     @Transactional
@@ -141,6 +143,11 @@ public class CajaService {
     @Transactional
     public MovimientoFinancieroDto registrarMovimiento(Usuario actor, TipoMovimiento tipo, MovimientoFinancieroRequest request,
                                                          MultipartFile comprobante) {
+        // Todo cobro exige corte abierto, igual que una venta o un pago de membresia.
+        if (tipo == TipoMovimiento.INGRESO) {
+            corteCajaRepository.findFirstByUsuarioIdAndEstado(actor.getId(), EstadoCorteCaja.ABIERTO)
+                    .orElseThrow(() -> new IllegalStateException("Debes abrir un corte de caja antes de registrar ingresos"));
+        }
         Long centroId = tenantScope.scopeId(actor);
         CategoriaMovimiento categoria = categoriaRepository.findById(request.categoriaId())
                 .orElseThrow(() -> new ResourceNotFoundException("Categoria no encontrada"));
@@ -297,14 +304,14 @@ public class CajaService {
     }
 
     /**
-     * Anticipo (20%) de un ApartadoPlan, pagado con tarjeta (simulado, ver seccion 41
-     * del encargo) desde la tienda publica -- sin login, por lo que no hay actor ni
-     * sucursal que resolver (registradoPor/sucursal quedan null, igual que cualquier
+     * Anticipo (20%) de un ApartadoPlan, pagado con tarjeta (simulado) desde la
+     * tienda publica, o por transferencia cuando el centro valida el deposito. No pasa por una
+     * caja, por lo que no hay sucursal que resolver (registradoPor/sucursal quedan null, igual que cualquier
      * movimiento "operado desde todas las sucursales"). La categoria se crea sola la
      * primera vez que se usa (centros creados antes de este feature no la tienen sembrada).
      */
     @Transactional
-    public MovimientoFinanciero registrarIngresoDeApartadoPlan(Long centroId, ApartadoPlan apartadoPlan, BigDecimal monto) {
+    public MovimientoFinanciero registrarIngresoDeApartadoPlan(Long centroId, ApartadoPlan apartadoPlan, BigDecimal monto, Usuario registradoPor) {
         CategoriaMovimiento categoria = categoriaRepository.findByCentroIdAndNombreAndTipo(centroId, "Anticipo de membresia", TipoMovimiento.INGRESO)
                 .orElseGet(() -> {
                     CategoriaMovimiento c = new CategoriaMovimiento();
@@ -319,7 +326,8 @@ public class CajaService {
         m.setCategoria(categoria);
         m.setTipo(TipoMovimiento.INGRESO);
         m.setMonto(monto);
-        m.setMetodoPago(MetodoPago.TARJETA);
+        m.setMetodoPago(apartadoPlan.metodoAnticipoEfectivo());
+        m.setRegistradoPor(registradoPor); // null: pago con tarjeta en linea
         m.setDescripcion("Anticipo de apartado de plan #" + apartadoPlan.getId() + " - " + apartadoPlan.getPlanNombreSnapshot()
                 + " - " + apartadoPlan.getClienteNombre());
         return movimientoRepository.save(m);

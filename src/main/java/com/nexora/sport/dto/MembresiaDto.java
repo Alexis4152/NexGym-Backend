@@ -33,5 +33,7 @@ public record MembresiaDto(
         String suspendidaMotivo,
         String canceladaMotivo,
         /** Si es hoy: la membresia arranca en cuanto registre asistencia hoy (ver InicioMembresiaService). */
-        LocalDate fechaInicioAnticipable
+        LocalDate fechaInicioAnticipable,
+        /** Por que no se puede renovar hoy; null = se puede (ver ReglaRenovacion). */
+        String motivoNoRenovable
 ) {}

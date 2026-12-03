@@ -1,5 +1,7 @@
 package com.nexora.sport.service;
 
+import com.nexora.sport.dto.CobroCreditoDto;
+import com.nexora.sport.dto.MembresiaAlumnoDto;
 import com.nexora.sport.dto.MembresiaDto;
 import com.nexora.sport.dto.MembresiaRenovarRequest;
 import com.nexora.sport.dto.MembresiaRequest;
@@ -34,8 +36,8 @@ import java.util.stream.Collectors;
 @Service
 public class MembresiaService {
 
-    private static final int UMBRAL_DIAS_PROXIMA_A_VENCER = 7;
-    private static final int UMBRAL_CLASES_POR_AGOTARSE = 2;
+    private static final int UMBRAL_DIAS_PROXIMA_A_VENCER = ReglaRenovacion.DIAS_ANTES;
+    private static final int UMBRAL_CLASES_POR_AGOTARSE = ReglaRenovacion.CLASES_ANTES;
 
     private final MembresiaRepository membresiaRepository;
     private final MembresiaPlanRepository planRepository;
@@ -44,6 +46,7 @@ public class MembresiaService {
     private final PagoMembresiaRepository pagoMembresiaRepository;
     private final PagoMembresiaService pagoMembresiaService;
     private final CorteCajaRepository corteCajaRepository;
+    private final CreditoService creditoService;
     private final TenantScope tenantScope;
     private final NotificacionService notificacionService;
     private final InicioMembresiaService inicioMembresiaService;
@@ -51,15 +54,17 @@ public class MembresiaService {
     private final EscPosTicketService escPosTicketService;
     private final ReglaMembresiasDelAlumno reglaMembresias;
     private final UsuarioRepository usuarioRepository;
+    private final BloqueoFilas bloqueoFilas;
 
     public MembresiaService(MembresiaRepository membresiaRepository, MembresiaPlanRepository planRepository,
                              AlumnoRepository alumnoRepository, CentroRepository centroRepository,
                              PagoMembresiaRepository pagoMembresiaRepository, PagoMembresiaService pagoMembresiaService,
-                             CorteCajaRepository corteCajaRepository,
+                             CorteCajaRepository corteCajaRepository, CreditoService creditoService,
                              TenantScope tenantScope, NotificacionService notificacionService,
                              InicioMembresiaService inicioMembresiaService, SucursalRepository sucursalRepository,
                              EscPosTicketService escPosTicketService, ReglaMembresiasDelAlumno reglaMembresias,
-                             UsuarioRepository usuarioRepository) {
+                             UsuarioRepository usuarioRepository, BloqueoFilas bloqueoFilas) {
+        this.bloqueoFilas = bloqueoFilas;
         this.escPosTicketService = escPosTicketService;
         this.reglaMembresias = reglaMembresias;
         this.usuarioRepository = usuarioRepository;
@@ -72,6 +77,7 @@ public class MembresiaService {
         this.pagoMembresiaRepository = pagoMembresiaRepository;
         this.pagoMembresiaService = pagoMembresiaService;
         this.corteCajaRepository = corteCajaRepository;
+        this.creditoService = creditoService;
         this.tenantScope = tenantScope;
         this.notificacionService = notificacionService;
     }
@@ -81,6 +87,25 @@ public class MembresiaService {
         return PageResponse.of(membresiaRepository.findByCentroId(tenantScope.scopeId(actor), pageable), this::toDto);
     }
 
+    /** Listado de membresias: un renglon por alumno, con la que tiene actualmente. */
+    @Transactional(readOnly = true)
+    public PageResponse<MembresiaAlumnoDto> listarAlumnos(Usuario actor, String q, Pageable pageable) {
+        return PageResponse.of(membresiaRepository.alumnosConMembresia(tenantScope.scopeId(actor), q == null ? "" : q.trim(), pageable),
+                this::resumenDeAlumno);
+    }
+
+    private MembresiaAlumnoDto resumenDeAlumno(Long alumnoId) {
+        List<MembresiaDto> todas = membresiaRepository.historialPorAlumno(alumnoId, LocalDate.now(), Pageable.unpaged()).stream()
+                .map(this::toDto).toList();
+        MembresiaDto actual = todas.get(0);
+        Set<String> vigentes = Set.of(EstadoMembresia.ACTIVA.name(), EstadoMembresia.SUSPENDIDA.name(), EstadoMembresia.PENDIENTE.name());
+        List<MembresiaDto> otras = todas.stream().skip(1).filter(m -> vigentes.contains(m.estado())).toList();
+        BigDecimal saldo = todas.stream()
+                .filter(m -> !EstadoMembresia.CANCELADA.name().equals(m.estado()) && m.saldo().signum() > 0)
+                .map(MembresiaDto::saldo).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new MembresiaAlumnoDto(alumnoId, actual.alumnoNombre(), actual, otras, saldo);
+    }
+
     @Transactional(readOnly = true)
     public PageResponse<MembresiaDto> listarPorAlumno(Usuario actor, Long alumnoId, Pageable pageable) {
         Alumno alumno = alumnoRepository.findById(alumnoId)
@@ -88,7 +113,7 @@ public class MembresiaService {
         if (!alumno.getCentro().getId().equals(tenantScope.scopeId(actor))) {
             throw new ResourceNotFoundException("Alumno no encontrado");
         }
-        return PageResponse.of(membresiaRepository.findByAlumnoId(alumnoId, pageable), this::toDto);
+        return PageResponse.of(membresiaRepository.historialPorAlumno(alumnoId, LocalDate.now(), pageable), this::toDto);
     }
 
     /** La(s) vigencia(s) que representan el estado actual del alumno para su expediente (seccion 25). */
@@ -104,7 +129,9 @@ public class MembresiaService {
 
     @Transactional
     public MembresiaDto crear(Usuario actor, MembresiaRequest request) {
-        assertCorteAbierto(actor);
+        // A credito sin dejar pago no entra dinero: no hace falta corte (misma regla que renovar).
+        boolean aCredito = MetodoPago.CREDITO.name().equals(request.metodoPago());
+        if (!aCredito || request.credito().deja().signum() > 0) assertCorteAbierto(actor);
         Long centroId = tenantScope.scopeId(actor);
         MembresiaPlan plan = buscarPlanDelCentro(request.planId(), centroId);
         assertCupoDisponible(plan);
@@ -117,9 +144,14 @@ public class MembresiaService {
         Membresia m = construirMembresia(centroId, alumno, plan, inicio, descuento, request.disciplinaIds(), null);
         registrarAvisoCruce(m, avisoCruce, actor);
         aplicarReglaDeInicioSiAplica(m, centroId, request.fechaInicio(), request.sucursalPreferidaId());
+        Alumno conCredito = aCredito ? validarCredito(actor, alumno, m.getPrecioFinal(), request.credito()) : null;
         m = membresiaRepository.save(m);
 
-        registrarPagoInicialSiAplica(actor, centroId, m, request.montoPagoInicial(), request.metodoPago());
+        if (aCredito) {
+            cobrarACredito(actor, centroId, m, conCredito, m.getPrecioFinal(), request.credito(), "Membresía nueva");
+        } else {
+            registrarPagoInicialSiAplica(actor, centroId, m, request.montoPagoInicial(), request.metodoPago());
+        }
         notificacionService.notificarMembresiaNueva(m);
         notificacionService.notificarAdminMembresiaNueva(m);
         if (plan.getLimiteAlumnos() != null && membresiaRepository.countVigentesPorPlan(plan.getId()) >= plan.getLimiteAlumnos()) {
@@ -258,7 +290,22 @@ public class MembresiaService {
         if (m.getClasesRestantes() == null) return;
         m.setClasesRestantes(m.getClasesRestantes() - 1);
         membresiaRepository.save(m);
-        if (m.getClasesRestantes() <= 0) notificacionService.notificarAdminMembresiaAgotada(m);
+        if (m.getClasesRestantes() <= 0) {
+            adelantarRenovacion(m);
+            notificacionService.notificarAdminMembresiaAgotada(m);
+        }
+    }
+
+    /** Uso su ultima clase y ya habia pagado su renovacion: empieza mañana, no hasta que venza esta. */
+    private void adelantarRenovacion(Membresia agotada) {
+        LocalDate manana = LocalDate.now().plusDays(1);
+        for (Membresia r : membresiaRepository.findByMembresiaAnteriorIdAndEstado(agotada.getId(), EstadoMembresia.PENDIENTE)) {
+            if (!r.getFechaInicio().isAfter(manana)) continue;
+            r.setFechaInicio(manana);
+            r.setFechaFin(calcularFin(r.getPlan(), manana));
+            r.setFechaInicioAnticipable(manana); // si viene mañana temprano, arranca al pasar lista
+            membresiaRepository.save(r);
+        }
     }
 
     public boolean cubreDisciplina(Membresia m, Disciplina d) {
@@ -270,10 +317,11 @@ public class MembresiaService {
     @Transactional
     public Membresia crearDesdeApartadoPlan(Usuario actor, Alumno alumno, MembresiaPlan plan, LocalDate fechaInicio,
                                             BigDecimal descuentoSolicitado, Set<Long> disciplinaIds,
-                                            BigDecimal anticipo, Long movimientoAnticipoId,
-                                            BigDecimal montoPagoAdicional, String metodoPago,
+                                            BigDecimal anticipo, MetodoPago metodoAnticipo, Long movimientoAnticipoId,
+                                            BigDecimal montoPagoAdicional, String metodoPago, CobroCreditoDto credito,
                                             Long sucursalPreferidaId, Boolean aceptaAvisoCruce) {
-        boolean cobraEnMostrador = montoPagoAdicional != null && montoPagoAdicional.compareTo(BigDecimal.ZERO) > 0;
+        boolean aCredito = MetodoPago.CREDITO.name().equals(metodoPago);
+        boolean cobraEnMostrador = aCredito ? credito.deja().signum() > 0 : montoPagoAdicional != null && montoPagoAdicional.signum() > 0;
         if (cobraEnMostrador) assertCorteAbierto(actor);
         Long centroId = tenantScope.scopeId(actor);
         if (!plan.getCentro().getId().equals(centroId) || !plan.isActivo()) {
@@ -289,8 +337,11 @@ public class MembresiaService {
         aplicarReglaDeInicioSiAplica(m, centroId, fechaInicio, sucursalPreferidaId);
         m = membresiaRepository.save(m);
 
-        pagoMembresiaService.registrarAnticipoApartado(actor, m, anticipo, movimientoAnticipoId);
-        if (cobraEnMostrador) {
+        pagoMembresiaService.registrarAnticipoApartado(actor, m, anticipo, metodoAnticipo, movimientoAnticipoId);
+        if (aCredito) {
+            BigDecimal saldo = pagoMembresiaService.calcularSaldo(m);
+            cobrarACredito(actor, centroId, m, validarCredito(actor, alumno, saldo, credito), saldo, credito, "Membresía apartada");
+        } else if (cobraEnMostrador) {
             pagoMembresiaService.registrarPagoConRecibido(actor, centroId, m, montoPagoAdicional, metodoPago);
         }
         notificacionService.notificarMembresiaNueva(m);
@@ -301,14 +352,25 @@ public class MembresiaService {
         return m;
     }
 
+    private boolean yaRenovada(Membresia m) {
+        return m.getId() != null && membresiaRepository.existsByMembresiaAnteriorIdAndEstadoNot(m.getId(), EstadoMembresia.CANCELADA);
+    }
+
     @Transactional
     public MembresiaDto renovar(Usuario actor, Long membresiaAnteriorId, MembresiaRenovarRequest request) {
-        assertCorteAbierto(actor);
+        // A credito sin dejar pago no entra dinero: no hace falta corte (misma regla que el POS).
+        boolean aCredito = MetodoPago.CREDITO.name().equals(request.metodoPago());
+        BigDecimal deja = request.credito().deja();
+        if (!aCredito || deja.signum() > 0) assertCorteAbierto(actor);
         Long centroId = tenantScope.scopeId(actor);
         Membresia anterior = buscarDelCentro(membresiaAnteriorId, centroId);
         if (anterior.getEstado() == EstadoMembresia.CANCELADA) {
             throw new IllegalStateException("No se puede renovar una membresia cancelada");
         }
+        // Bloqueada: dos clics o dos cajas a la vez no la renuevan (ni cobran) dos veces.
+        anterior = bloqueoFilas.bloquear(Membresia.class, anterior.getId(), "Membresia no encontrada");
+        String motivo = ReglaRenovacion.motivoNoRenovable(anterior, yaRenovada(anterior), LocalDate.now());
+        if (motivo != null) throw new IllegalStateException("No se puede renovar. " + motivo);
         MembresiaPlan plan = buscarPlanDelCentro(request.planId(), centroId);
 
         LocalDate inicio;
@@ -318,19 +380,51 @@ public class MembresiaService {
             }
             inicio = request.fechaInicio();
         } else {
-            LocalDate hoy = LocalDate.now();
-            // Renovacion anticipada: la anterior aun no vence -> arranca al dia siguiente para no perder dias (seccion 9).
-            // Renovacion tardia o sin fecha de fin (por clases puro): arranca hoy; politica configurable a futuro (seccion 10).
-            inicio = (anterior.getFechaFin() != null && !anterior.getFechaFin().isBefore(hoy)) ? anterior.getFechaFin().plusDays(1) : hoy;
+            inicio = ReglaRenovacion.inicio(anterior, LocalDate.now());
         }
         BigDecimal descuento = validarDescuento(actor, request.descuento(), plan);
 
         Membresia m = construirMembresia(centroId, anterior.getAlumno(), plan, inicio, descuento, request.disciplinaIds(), anterior);
+        Alumno conCredito = aCredito ? validarCredito(actor, anterior.getAlumno(), m.getPrecioFinal(), request.credito()) : null;
         m = membresiaRepository.save(m);
 
-        registrarPagoInicialSiAplica(actor, centroId, m, request.montoPagoInicial(), request.metodoPago());
+        if (aCredito) {
+            cobrarACredito(actor, centroId, m, conCredito, m.getPrecioFinal(), request.credito(), "Renovación");
+        } else {
+            registrarPagoInicialSiAplica(actor, centroId, m, request.montoPagoInicial(), request.metodoPago());
+        }
         notificacionService.notificarMembresiaRenovada(m);
         return toDto(m);
+    }
+
+    /** Mismas reglas que vender a credito en el POS, y ademas el QR debe ser del alumno de la membresia. */
+    private Alumno validarCredito(Usuario actor, Alumno alumno, BigDecimal total, CobroCreditoDto c) {
+        if (total.signum() <= 0) throw new IllegalArgumentException("No queda nada por pagar: no hay nada que dejar a crédito");
+        Alumno identificado = creditoService.validarVenta(actor, c.qr(), alumno.getId(), c.identificacionValidada(), total, c.deja());
+        if (!identificado.getId().equals(alumno.getId())) {
+            throw new IllegalArgumentException("Ese QR es de " + identificado.getNombre() + ", y la membresía es de " + alumno.getNombre());
+        }
+        return identificado;
+    }
+
+    /** Lo que no paga queda en su cuenta; lo que deja es un pago normal de la membresia (entra al corte). */
+    private void cobrarACredito(Usuario actor, Long centroId, Membresia m, Alumno alumno, BigDecimal total, CobroCreditoDto c,
+                                String motivo) {
+        BigDecimal deja = c.deja();
+        BigDecimal queda = total.subtract(deja);
+        if (queda.signum() > 0) {
+            pagoMembresiaService.registrarACredito(actor, m, alumno, queda, c.sinQr(), motivo);
+        }
+        if (deja.signum() <= 0) return;
+        MetodoPago metodo = CreditoService.metodoAbono(c.metodoAbono() != null ? c.metodoAbono() : "");
+        BigDecimal recibido = deja;
+        if (metodo == MetodoPago.EFECTIVO) {
+            recibido = c.recibido();
+            if (recibido == null || recibido.compareTo(deja) < 0) {
+                throw new IllegalArgumentException("Lo que entrega en efectivo debe cubrir el pago que deja");
+            }
+        }
+        pagoMembresiaService.registrarPagoConRecibido(actor, centroId, m, recibido, metodo.name());
     }
 
     @Transactional
@@ -555,7 +649,7 @@ public class MembresiaService {
         BigDecimal totalPagado = pagoMembresiaRepository.sumValidoByMembresiaId(m.getId());
         BigDecimal saldo = m.getPrecioFinal().subtract(totalPagado);
         Long diasParaVencer = m.getFechaFin() != null ? ChronoUnit.DAYS.between(LocalDate.now(), m.getFechaFin()) : null;
-        boolean renovada = m.getId() != null && membresiaRepository.existsByMembresiaAnteriorId(m.getId());
+        boolean renovada = yaRenovada(m);
 
         List<String> indicadores = new ArrayList<>();
         boolean vigenteOPendiente = m.getEstado() == EstadoMembresia.ACTIVA || m.getEstado() == EstadoMembresia.PENDIENTE;
@@ -580,7 +674,8 @@ public class MembresiaService {
                 m.getPrecioOriginal(), m.getDescuento(), m.getPrecioFinal(), totalPagado, saldo,
                 m.getEstado().name(), diasParaVencer, indicadores,
                 m.getMembresiaAnterior() != null ? m.getMembresiaAnterior().getId() : null, renovada,
-                m.getSuspendidaMotivo(), m.getCanceladaMotivo(), m.getFechaInicioAnticipable()
+                m.getSuspendidaMotivo(), m.getCanceladaMotivo(), m.getFechaInicioAnticipable(),
+                ReglaRenovacion.motivoNoRenovable(m, renovada, LocalDate.now())
         );
     }
 }

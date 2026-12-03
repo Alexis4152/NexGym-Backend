@@ -137,8 +137,16 @@ public class VentaService {
     @Transactional
     public VentaDto crear(Usuario actor, VentaRequest request) {
         Long centroId = tenantScope.scopeId(actor);
-        CorteCaja corte = corteRepository.findFirstByUsuarioIdAndEstado(actor.getId(), EstadoCorteCaja.ABIERTO)
-                .orElseThrow(() -> new IllegalStateException("Debes abrir un corte de caja antes de registrar ventas"));
+        // Sin corte abierto solo se puede vender a credito sin recibir dinero: se suma a la deuda y
+        // no entra nada a la caja. Si deja algun pago, tiene que quedar en un corte.
+        boolean esCredito = MetodoPago.CREDITO.name().equals(request.metodoPago());
+        boolean creditoSinPago = esCredito && (request.creditoAbono() == null || request.creditoAbono().signum() == 0);
+        CorteCaja corte = corteRepository.findFirstByUsuarioIdAndEstado(actor.getId(), EstadoCorteCaja.ABIERTO).orElse(null);
+        if (corte == null && !creditoSinPago) {
+            throw new IllegalStateException(esCredito
+                    ? "Para recibir el pago que deja el cliente debes abrir un corte de caja"
+                    : "Debes abrir un corte de caja antes de registrar ventas");
+        }
 
         Venta venta = new Venta();
         venta.setCentro(centroRepository.getReferenceById(centroId));
@@ -213,6 +221,11 @@ public class VentaService {
             subtotal = subtotal.add(subtotalLinea);
         }
 
+        // Sin sucursal activa ni corte: la venta es de la sucursal de lo que se vendio.
+        if (venta.getSucursal() == null && corte == null && !venta.getItems().isEmpty()) {
+            venta.setSucursal(venta.getItems().get(0).getArticulo().getSucursal());
+        }
+
         BigDecimal descuentoGlobal = request.descuento() != null ? request.descuento() : BigDecimal.ZERO;
         if (descuentoGlobal.signum() < 0) throw new IllegalArgumentException("El descuento no es valido");
         if (descuentoGlobal.signum() > 0) {
@@ -243,28 +256,10 @@ public class VentaService {
         }
 
         // Venta a credito (fiado): QR del alumno obligatorio, limite de deuda y lo que deja.
-        Alumno alumnoCredito = null;
-        BigDecimal abonoCredito = BigDecimal.ZERO;
-        MetodoPago metodoAbono = null;
+        CreditoEnVenta credito = null;
         if (venta.getMetodoPago() == MetodoPago.CREDITO) {
-            abonoCredito = request.creditoAbono() != null ? request.creditoAbono() : BigDecimal.ZERO;
-            alumnoCredito = creditoService.validarVenta(actor, request.creditoQr(), total, abonoCredito);
-            venta.setAlumnoCredito(alumnoCredito);
-            venta.setCreditoAbono(abonoCredito);
-            venta.setCreditoSaldoAnterior(creditoService.saldo(alumnoCredito.getId()));
-            if (abonoCredito.signum() > 0) {
-                metodoAbono = CreditoService.metodoAbono(request.creditoMetodoAbono() != null ? request.creditoMetodoAbono() : "");
-                venta.setCreditoMetodoAbono(metodoAbono);
-                if (metodoAbono == MetodoPago.EFECTIVO) {
-                    BigDecimal recibido = request.montoRecibido();
-                    if (recibido == null || recibido.compareTo(abonoCredito) < 0) {
-                        throw new IllegalArgumentException("Lo que entrega en efectivo debe cubrir el pago que deja");
-                    }
-                    venta.setMontoRecibido(recibido);
-                    venta.setCambio(recibido.subtract(abonoCredito));
-                }
-            }
-            if (venta.getClienteNombre() == null || venta.getClienteNombre().isBlank()) venta.setClienteNombre(alumnoCredito.getNombre());
+            credito = aplicarCredito(actor, venta, request.creditoQr(), request.creditoAlumnoId(), request.creditoIdentificacionValidada(),
+                    request.creditoAbono(), request.creditoMetodoAbono(), request.montoRecibido());
         }
 
         venta = ventaRepository.save(venta);
@@ -290,8 +285,7 @@ public class VentaService {
 
         if (venta.getMetodoPago() == MetodoPago.CREDITO) {
             // Sin ingreso por la venta: el ingreso es lo que deja ahora y lo que pague despues.
-            creditoService.registrarVenta(venta, alumnoCredito, abonoCredito, metodoAbono, venta.getMontoRecibido(), corte, actor);
-            venta.setCreditoSaldoDespues(creditoService.saldo(alumnoCredito.getId()));
+            registrarCredito(venta, credito, corte, actor);
         } else {
             venta.setMovimientoFinanciero(cajaService.registrarIngresoDeVenta(centroId, venta, actor));
         }
@@ -307,13 +301,53 @@ public class VentaService {
         return toDto(venta);
     }
 
+    private record CreditoEnVenta(Alumno alumno, BigDecimal abono, MetodoPago metodoAbono) {}
+
+    /** Valida la venta a credito y deja en ella los datos del alumno y de lo que paga. Se llama antes de guardarla. */
+    private CreditoEnVenta aplicarCredito(Usuario actor, Venta venta, String qr, Long alumnoId, Boolean identificacionValidada,
+                                          BigDecimal abono, String metodoAbonoStr, BigDecimal recibido) {
+        BigDecimal deja = abono != null ? abono : BigDecimal.ZERO;
+        BigDecimal total = venta.getTotal();
+        Alumno alumno = creditoService.validarVenta(actor, qr, alumnoId, identificacionValidada, total, deja);
+        venta.setCreditoConIdentificacion(qr == null || qr.isBlank());
+        venta.setAlumnoCredito(alumno);
+        venta.setCreditoAbono(deja);
+        venta.setCreditoInteres(creditoService.interesDeVenta(alumno.getCentro(), total.subtract(deja)));
+        venta.setCreditoSaldoAnterior(creditoService.saldo(alumno.getId()));
+        MetodoPago metodoAbono = null;
+        if (deja.signum() > 0) {
+            metodoAbono = CreditoService.metodoAbono(metodoAbonoStr != null ? metodoAbonoStr : "");
+            venta.setCreditoMetodoAbono(metodoAbono);
+            if (metodoAbono == MetodoPago.EFECTIVO) {
+                if (recibido == null || recibido.compareTo(deja) < 0) {
+                    throw new IllegalArgumentException("Lo que entrega en efectivo debe cubrir el pago que deja");
+                }
+                venta.setMontoRecibido(recibido);
+                venta.setCambio(recibido.subtract(deja));
+            }
+        }
+        if (venta.getClienteNombre() == null || venta.getClienteNombre().isBlank()) venta.setClienteNombre(alumno.getNombre());
+        return new CreditoEnVenta(alumno, deja, metodoAbono);
+    }
+
+    private void registrarCredito(Venta venta, CreditoEnVenta c, CorteCaja corte, Usuario actor) {
+        creditoService.registrarVenta(venta, c.alumno(), c.abono(), c.metodoAbono(), venta.getMontoRecibido(), corte, actor);
+        venta.setCreditoSaldoDespues(creditoService.saldo(c.alumno().getId()));
+    }
+
     /** Completa un apartado ya confirmado: genera una Venta real a partir de sus lineas, SIN volver a descontar stock (ya se descarto al confirmar). */
     @Transactional
-    public VentaDto completarDesdeApartado(Apartado apartado, String metodoPago, String tipoTicket,
-                                            BigDecimal montoRecibido, String clienteEmailOverride, Usuario actor) {
+    public VentaDto completarDesdeApartado(Apartado apartado, ApartadoCompleteRequest request, Usuario actor) {
         Long centroId = apartado.getCentro().getId();
-        CorteCaja corte = corteRepository.findFirstByUsuarioIdAndEstado(actor.getId(), EstadoCorteCaja.ABIERTO)
-                .orElseThrow(() -> new IllegalStateException("Debes abrir un corte de caja antes de completar un apartado"));
+        BigDecimal montoRecibido = request.montoRecibido();
+        String clienteEmailOverride = request.clienteEmail();
+        // Misma regla que en el POS: sin corte solo a credito y sin dejar dinero.
+        boolean creditoSinPago = MetodoPago.CREDITO.name().equals(request.metodoPago())
+                && (request.creditoAbono() == null || request.creditoAbono().signum() == 0);
+        CorteCaja corte = corteRepository.findFirstByUsuarioIdAndEstado(actor.getId(), EstadoCorteCaja.ABIERTO).orElse(null);
+        if (corte == null && !creditoSinPago) {
+            throw new IllegalStateException("Debes abrir un corte de caja antes de completar un apartado");
+        }
 
         String emailEfectivo = (clienteEmailOverride != null && !clienteEmailOverride.isBlank())
                 ? clienteEmailOverride : apartado.getClienteEmail();
@@ -325,11 +359,8 @@ public class VentaService {
         venta.setCorteCaja(corte);
         venta.setClienteNombre(apartado.getClienteNombre());
         venta.setClienteEmail(emailEfectivo);
-        venta.setMetodoPago(MetodoPago.valueOf(metodoPago));
-        if (venta.getMetodoPago() == MetodoPago.CREDITO) {
-            throw new IllegalArgumentException("Un apartado no se puede completar a crédito");
-        }
-        venta.setTipoTicket(TipoTicket.valueOf(tipoTicket));
+        venta.setMetodoPago(MetodoPago.valueOf(request.metodoPago()));
+        venta.setTipoTicket(TipoTicket.valueOf(request.tipoTicket()));
         venta.setNotas("Generada desde el apartado #" + apartado.getId());
 
         BigDecimal subtotal = BigDecimal.ZERO;
@@ -360,8 +391,18 @@ public class VentaService {
             venta.setMontoRecibido(montoRecibido);
             venta.setCambio(montoRecibido.subtract(total));
         }
+        if (venta.getSucursal() == null && !venta.getItems().isEmpty() && venta.getItems().get(0).getArticulo() != null) {
+            venta.setSucursal(venta.getItems().get(0).getArticulo().getSucursal());
+        }
 
-        venta.setMovimientoFinanciero(cajaService.registrarIngresoDeVenta(centroId, venta, actor));
+        if (venta.getMetodoPago() == MetodoPago.CREDITO) {
+            CreditoEnVenta credito = aplicarCredito(actor, venta, request.creditoQr(), request.creditoAlumnoId(),
+                    request.creditoIdentificacionValidada(), request.creditoAbono(), request.creditoMetodoAbono(), montoRecibido);
+            venta = ventaRepository.save(venta);
+            registrarCredito(venta, credito, corte, actor);
+        } else {
+            venta.setMovimientoFinanciero(cajaService.registrarIngresoDeVenta(centroId, venta, actor));
+        }
         venta = ventaRepository.save(venta);
 
         if ((venta.getTipoTicket() == TipoTicket.DIGITAL || venta.getTipoTicket() == TipoTicket.AMBOS)
@@ -437,7 +478,7 @@ public class VentaService {
                 i.getCantidad(), i.getDescuento(), i.getSubtotal()
         )).toList();
         return new VentaDto(
-                v.getId(), v.getCorteCaja().getId(), v.getUsuario().getNombre(),
+                v.getId(), v.getCorteCaja() != null ? v.getCorteCaja().getId() : null, v.getUsuario().getNombre(),
                 v.getSucursal() != null ? v.getSucursal().getNombre() : null,
                 v.getClienteNombre(), v.getClienteEmail(),
                 v.getSubtotal(), v.getDescuento(), v.getImpuesto(), v.getTotal(), v.getMontoRecibido(), v.getCambio(),
@@ -446,7 +487,7 @@ public class VentaService {
                 v.getAlumnoCredito() != null ? v.getAlumnoCredito().getNombre() : null,
                 v.getCreditoSaldoAnterior(), v.getCreditoAbono(),
                 v.getCreditoMetodoAbono() != null ? v.getCreditoMetodoAbono().name() : null,
-                v.getCreditoSaldoDespues()
+                v.getCreditoSaldoDespues(), v.getCreditoInteres()
         );
     }
 }

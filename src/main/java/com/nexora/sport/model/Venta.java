@@ -37,7 +37,7 @@ public class Venta {
     private Sucursal sucursal;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "corte_caja_id", nullable = false)
+    @JoinColumn(name = "corte_caja_id") // null = venta a credito sin pago y sin corte abierto
     private CorteCaja corteCaja;
 
     @Column(name = "cliente_nombre", length = 150)
@@ -100,6 +100,14 @@ public class Venta {
     private MetodoPago creditoMetodoAbono;
 
     /** Lo que debia antes y lo que quedo debiendo despues de esta venta (para el ticket). */
+    /** true: sin QR, quien vendio valido la identificacion oficial del alumno; false: con su QR. */
+    @Column(name = "credito_con_identificacion")
+    private Boolean creditoConIdentificacion;
+
+    /** Interes que se sumo a la deuda por esta compra (0 o null = ninguno). */
+    @Column(name = "credito_interes", precision = 12, scale = 2)
+    private BigDecimal creditoInteres;
+
     @Column(name = "credito_saldo_anterior", precision = 12, scale = 2)
     private BigDecimal creditoSaldoAnterior;
 

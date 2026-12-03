@@ -38,5 +38,13 @@ public record CentroRequest(
         Boolean creditosActivo,
         @jakarta.validation.constraints.PositiveOrZero
         @jakarta.validation.constraints.DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2)
-        java.math.BigDecimal creditoLimiteAlumno
+        java.math.BigDecimal creditoLimiteAlumno,
+        /** Interes (%) por compra a credito y por deuda; null o 0 = no se cobra. */
+        @DecimalMin(value = "0", message = Limites.MSG_PORCENTAJE) @DecimalMax(value = Limites.PORCENTAJE_MAX, message = Limites.MSG_PORCENTAJE) @Digits(integer = 3, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal creditoInteresVenta,
+        @DecimalMin(value = "0", message = Limites.MSG_PORCENTAJE) @DecimalMax(value = Limites.PORCENTAJE_MAX, message = Limites.MSG_PORCENTAJE) @Digits(integer = 3, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal creditoInteresDeuda,
+        @Min(value = 1, message = "Debe ser al menos 1 día") @Max(value = 365, message = "Máximo 365 días") Integer creditoInteresDeudaDias,
+        /** Solo SUPER_ADMIN. */
+        Boolean apartadosPagoTarjeta,
+        /** Cuenta para anticipos por transferencia; solo el Dueño. null = no cambia nada de ella. */
+        @Valid DatosTransferenciaDto transferencia
 ) {}

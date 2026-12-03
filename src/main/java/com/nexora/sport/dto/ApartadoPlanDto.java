@@ -25,5 +25,13 @@ public record ApartadoPlanDto(
         String alumnoNombre,
         Long membresiaId,
         /** El cliente acepto en linea el aviso de horarios por tener otra membresia (null = no aplico). */
-        LocalDateTime avisoCruceAceptadoEn
+        LocalDateTime avisoCruceAceptadoEn,
+        String metodoAnticipo,
+        /** Comprobante que subio el cliente (opcional). */
+        String comprobanteUrl,
+        /** false: falta que alguien revise que el deposito llego. */
+        boolean anticipoValidado,
+        String anticipoValidadoPorNombre,
+        LocalDateTime anticipoValidadoEn,
+        boolean comprobanteMostrado
 ) {}

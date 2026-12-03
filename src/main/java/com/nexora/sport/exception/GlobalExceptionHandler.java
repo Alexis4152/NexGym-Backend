@@ -111,6 +111,7 @@ public class GlobalExceptionHandler {
             else if (detalle.contains("numeric field overflow") || detalle.contains("out of range")) mensaje = "No se pudo guardar: alguna cantidad es demasiado grande";
             else if (detalle.contains("null value")) mensaje = "No se pudo guardar: falta un dato obligatorio";
             else if (detalle.contains("ux_asistencias_")) mensaje = "Esa asistencia ya estaba registrada hoy";
+            else if (detalle.contains("ux_alumnos_telefono")) mensaje = "Ese teléfono ya es de otro alumno";
             else if (detalle.contains("ux_inscripciones_clase_activa")) mensaje = "El alumno ya tiene ese horario fijo";
             else if (detalle.contains("duplicate key")) mensaje = "No se pudo guardar: ya existe un registro con esos datos";
         }

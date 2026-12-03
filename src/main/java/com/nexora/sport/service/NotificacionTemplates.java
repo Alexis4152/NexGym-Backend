@@ -129,7 +129,7 @@ public final class NotificacionTemplates {
     public static final String ADMIN_APARTADO_NUEVO_MSG = "{{cliente}} ({{telefono}}) apartó {{detalle}} por ${{total}} desde la tienda en línea (folio #{{folio}}). Revísalo y confírmalo en Apartados.";
 
     public static final String ADMIN_APARTADO_PLAN_NUEVO_TITULO = "Nuevo apartado de membresía";
-    public static final String ADMIN_APARTADO_PLAN_NUEVO_MSG = "{{cliente}} ({{telefono}}) apartó el plan \"{{plan}}\" con un anticipo de ${{anticipo}} (folio #{{folio}}). Da de alta su membresía cuando se presente.";
+    public static final String ADMIN_APARTADO_PLAN_NUEVO_MSG = "{{cliente}} ({{telefono}}) apartó el plan \"{{plan}}\" con un anticipo de ${{anticipo}} {{pago}} (folio #{{folio}}).";
 
     public static final String ADMIN_APARTADO_CANCELADO_CLIENTE_TITULO = "Apartado cancelado por el cliente";
     public static final String ADMIN_APARTADO_CANCELADO_CLIENTE_MSG = "{{cliente}} ({{telefono}}) canceló su apartado #{{folio}} desde la tienda en línea.";

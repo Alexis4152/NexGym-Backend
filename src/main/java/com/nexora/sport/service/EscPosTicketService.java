@@ -70,6 +70,9 @@ public class EscPosTicketService {
             text(buf, "A CREDITO\n");
             text(buf, padBetween("Debia", money(venta.getCreditoSaldoAnterior())) + "\n");
             text(buf, padBetween("Esta compra", money(venta.getTotal())) + "\n");
+            if (venta.getCreditoInteres() != null && venta.getCreditoInteres().signum() > 0) {
+                text(buf, padBetween("Interes", money(venta.getCreditoInteres())) + "\n");
+            }
             if (venta.getCreditoAbono() != null && venta.getCreditoAbono().signum() > 0) {
                 text(buf, padBetween("Deja (" + metodoCorto(venta.getCreditoMetodoAbono()) + ")", "-" + money(venta.getCreditoAbono())) + "\n");
             }

@@ -57,6 +57,13 @@ public class ApartadoPlanController {
         return ApiResponse.ok("Apartado cancelado", apartadoPlanService.cancelar(id, actor, request));
     }
 
+    /** Confirma que el deposito del anticipo (transferencia) llego a la cuenta del centro. */
+    @PostMapping("/{id}/validar-anticipo")
+    @PreAuthorize("@sectionAccess.check('MEMBRESIAS') and @permisoAccess.check('MEMBRESIAS_CREAR')")
+    public ApiResponse<ApartadoPlanDto> validarAnticipo(@PathVariable Long id, @AuthenticationPrincipal Usuario actor) {
+        return ApiResponse.ok("Depósito validado", apartadoPlanService.validarAnticipo(id, actor));
+    }
+
     /** Alumnos que podrian ser el cliente del apartado (mismo correo/telefono/nombre). */
     @GetMapping("/{id}/alumnos-coincidentes")
     @PreAuthorize("@sectionAccess.check('MEMBRESIAS')")

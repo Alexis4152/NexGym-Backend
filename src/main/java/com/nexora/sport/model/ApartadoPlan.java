@@ -9,13 +9,13 @@ import java.time.LocalDateTime;
 
 /**
  * Reserva de un plan de membresia hecha por un cliente desde la tienda publica, pagando
- * un anticipo del 20% con tarjeta para apartar su lugar (seccion 41 del encargo). A
+ * un anticipo del 20% (tarjeta o transferencia) para apartar su lugar (seccion 41 del encargo). A
  * diferencia de Apartado (productos), esto NO descuenta ningun inventario ni cupo real:
  * solo deja folio + anticipo ya cobrado para que el staff de membresias complete el alta
  * (Membresia real) cuando el cliente se presente -- esta fila nunca crea la Membresia por
- * si sola. El pago de tarjeta es SIMULADO (no hay pasarela conectada todavia), pero el
- * anticipo de todas formas se refleja de inmediato en Caja (ver
- * CajaService#registrarIngresoDeApartadoPlan) para que cuente en los ingresos del centro.
+ * si sola. El pago de tarjeta es SIMULADO (no hay pasarela conectada todavia) y
+ * se refleja de inmediato en Caja (CajaService#registrarIngresoDeApartadoPlan); por transferencia,
+ * hasta que el centro valida que el deposito llego.
  */
 @Entity
 @Table(name = "apartados_plan")
@@ -60,6 +60,35 @@ public class ApartadoPlan {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 12)
     private EstadoApartadoPlan estado = EstadoApartadoPlan.PENDIENTE;
+
+    /** Como paga el anticipo; null = TARJETA (apartados de antes). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "metodo_anticipo", length = 20)
+    private MetodoPago metodoAnticipo;
+
+    @Column(name = "comprobante_url", length = 300)
+    private String comprobanteUrl;
+
+    /** TRANSFERENCIA: quien reviso que el deposito llego, y cuando. Hasta entonces no hay ingreso ni se da de alta. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "anticipo_validado_por")
+    private Usuario anticipoValidadoPor;
+
+    @Column(name = "anticipo_validado_en")
+    private LocalDateTime anticipoValidadoEn;
+
+    /** TRANSFERENCIA: al dar de alta, el cliente mostro su comprobante (lo marca convertidoPor). */
+    @Column(name = "comprobante_mostrado")
+    private Boolean comprobanteMostrado;
+
+    public MetodoPago metodoAnticipoEfectivo() {
+        return metodoAnticipo != null ? metodoAnticipo : MetodoPago.TARJETA;
+    }
+
+    /** Con tarjeta ya quedo cobrado al apartar; por transferencia, hasta que se valida. */
+    public boolean anticipoCobrado() {
+        return metodoAnticipoEfectivo() != MetodoPago.TRANSFERENCIA || anticipoValidadoEn != null;
+    }
 
     /** Id del MovimientoFinanciero (anticipo) creado en Caja al solicitarse. */
     @Column(name = "movimiento_financiero_id")

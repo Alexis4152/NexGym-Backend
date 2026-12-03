@@ -37,7 +37,8 @@ public class CentroController {
 
     /** Lo que muestra el menu lateral: el centro en el que se trabaja, su logo y la sucursal activa. */
     public record CentroActualDto(Long id, String nombre, String logoUrl, Long sucursalId, String sucursalNombre,
-                                  boolean creditosActivo, java.math.BigDecimal creditoLimiteAlumno) {}
+                                  boolean creditosActivo, java.math.BigDecimal creditoLimiteAlumno,
+                                  boolean apartadosPagoTarjeta) {}
 
     /**
      * Centro en el que trabaja el actor ahora (el suyo, o el que eligio actuar un SUPER_ADMIN o
@@ -45,6 +46,9 @@ public class CentroController {
      * autenticado: solo devuelve SU centro, nunca uno ajeno.
      */
     @GetMapping("/actual")
+    // Con transaccion: TenantScope lee las sucursales (LAZY) del usuario; sin ella truena
+    // (LazyInitializationException) para quien tiene sucursal asignada y el menu pierde el logo.
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public ApiResponse<CentroActualDto> actual(@AuthenticationPrincipal Usuario actor) {
         Long centroId;
         try {
@@ -67,7 +71,7 @@ public class CentroController {
             if (sucursalNombre == null) sucursalId = null;
         }
         return ApiResponse.ok(new CentroActualDto(c.id(), c.nombre(), c.logoUrl(), sucursalId, sucursalNombre,
-                c.creditosActivo(), c.creditoLimiteAlumno()));
+                c.creditosActivo(), c.creditoLimiteAlumno(), c.apartadosPagoTarjeta()));
     }
 
     @GetMapping

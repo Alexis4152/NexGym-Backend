@@ -16,11 +16,14 @@ public record VentaRequest(
         @PositiveOrZero @DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2) @Digits(integer = Limites.DINERO_12_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal montoRecibido,
         @Size(max = 300) String notas,
         @NotEmpty @Valid List<ItemRequest> items,
-        /** metodoPago CREDITO: el QR escaneado del alumno (obligatorio), lo que deja y como lo paga.
+        /** metodoPago CREDITO: el QR escaneado del alumno -- o, si no lo trae, creditoAlumnoId con
+         * creditoIdentificacionValidada = true (el cajero reviso su identificacion oficial) --, lo que deja y como lo paga.
          * En efectivo, montoRecibido es lo que entrega para ese pago. */
         @Size(max = 80) String creditoQr,
         @PositiveOrZero @DecimalMax(value = Limites.DINERO_12_2, message = Limites.MSG_DINERO_12_2) @Digits(integer = Limites.DINERO_12_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal creditoAbono,
-        String creditoMetodoAbono
+        String creditoMetodoAbono,
+        Long creditoAlumnoId,
+        Boolean creditoIdentificacionValidada
 ) {
     public record ItemRequest(
             @NotNull Long articuloId,

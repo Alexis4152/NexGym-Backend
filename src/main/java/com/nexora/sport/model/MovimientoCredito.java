@@ -9,10 +9,11 @@ import java.time.LocalDateTime;
 
 /**
  * Un renglon de la cuenta de credito (fiado) de un alumno:
- *  - CARGO: una venta del POS a credito (su total).
+ *  - CARGO: una venta del POS a credito (su total) o una membresia renovada a credito (lo que no pago).
  *  - ABONO: un pago a cuenta, al vender (lo que deja en ese momento) o despues desde "Creditos".
+ *  - INTERES: de una compra a credito o por deuda (ver InteresCredito).
  *
- * Saldo del alumno = cargos - abonos, sin contar los cancelados. Un abono entra al corte de
+ * Saldo del alumno = cargos + intereses - abonos, sin contar los cancelados. Un abono entra al corte de
  * caja de quien lo cobra (por metodo) y genera su ingreso en el libro de Caja.
  */
 @Entity
@@ -48,6 +49,10 @@ public class MovimientoCredito {
     @Column(name = "venta_id")
     private Long ventaId;
 
+    /** CARGO o INTERES de una membresia renovada a credito: su pago (PagoMembresia con metodo CREDITO). */
+    @Column(name = "pago_membresia_id")
+    private Long pagoMembresiaId;
+
     /** ABONO: como pago (EFECTIVO, TARJETA o TRANSFERENCIA). */
     @Enumerated(EnumType.STRING)
     @Column(name = "metodo_pago", length = 20)
@@ -72,7 +77,7 @@ public class MovimientoCredito {
     private String nota;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "registrado_por", nullable = false)
+    @JoinColumn(name = "registrado_por") // null = el sistema (interes por deuda)
     private Usuario registradoPor;
 
     @Column(name = "created_at", nullable = false, updatable = false)

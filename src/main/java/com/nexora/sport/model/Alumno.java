@@ -37,6 +37,22 @@ public class Alumno {
     @Column(length = 30)
     private String telefono;
 
+    /** Ultimos 10 digitos del telefono; indice unico por centro (ver MigracionesUnaVez). Null = menor de edad, sin telefono,
+     * o alumno de antes de la regla que no se ha vuelto a guardar. */
+    @Column(name = "telefono_clave", length = 10)
+    private String telefonoClave;
+
+    /** Menor de edad: "telefono" es el de su padre o tutor (ver ReglaTelefonoAlumno). */
+    @Column(name = "menor_de_edad", nullable = false, columnDefinition = "boolean default false")
+    private boolean menorDeEdad = false;
+
+    @Column(name = "tutor_nombre", length = 150)
+    private String tutorNombre;
+
+    /** Menor que usa el mismo telefono que otro alumno de su familia. */
+    @Column(name = "telefono_compartido", nullable = false, columnDefinition = "boolean default false")
+    private boolean telefonoCompartido = false;
+
     @Column(length = 150)
     private String email;
 
@@ -73,6 +89,16 @@ public class Alumno {
 
     @Column(name = "fecha_ingreso", nullable = false)
     private LocalDate fechaIngreso = LocalDate.now();
+
+    /** El dueño (o quien tenga CREDITOS_AUTORIZAR) decide a quien se le puede vender a credito. */
+    @Column(name = "credito_autorizado", nullable = false, columnDefinition = "boolean default false")
+    private boolean creditoAutorizado = false;
+
+    @Column(name = "credito_autorizado_por")
+    private Long creditoAutorizadoPor;
+
+    @Column(name = "credito_autorizado_en")
+    private LocalDateTime creditoAutorizadoEn;
 
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;

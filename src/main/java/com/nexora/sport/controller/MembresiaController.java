@@ -32,6 +32,15 @@ public class MembresiaController {
         return ApiResponse.ok(membresiaService.listar(actor, PageRequest.of(page, size)));
     }
 
+    /** Un renglon por alumno con su membresia actual (listado de Membresias). */
+    @GetMapping("/por-alumno")
+    public ApiResponse<PageResponse<MembresiaAlumnoDto>> listarAlumnos(@AuthenticationPrincipal Usuario actor,
+                                                                       @RequestParam(required = false) String q,
+                                                                       @RequestParam(defaultValue = "0") int page,
+                                                                       @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(membresiaService.listarAlumnos(actor, q, PageRequest.of(page, Math.min(size, 100))));
+    }
+
     @GetMapping("/alumno/{alumnoId}")
     public ApiResponse<PageResponse<MembresiaDto>> listarPorAlumno(@AuthenticationPrincipal Usuario actor, @PathVariable Long alumnoId,
                                                                      @RequestParam(defaultValue = "0") int page,
