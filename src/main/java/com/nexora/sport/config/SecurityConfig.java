@@ -1,6 +1,7 @@
 package com.nexora.sport.config;
 
 import com.nexora.sport.security.JwtAuthFilter;
+import com.nexora.sport.security.RestAuthenticationEntryPoint;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -37,13 +38,24 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http, JwtAuthFilter jwtAuthFilter) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, JwtAuthFilter jwtAuthFilter,
+                                           RestAuthenticationEntryPoint restAuthenticationEntryPoint) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // Sin sesion valida -> 401 (no el 403 por defecto): es lo que dispara el refresh
+                // transparente del frontend (ver RestAuthenticationEntryPoint).
+                .exceptionHandling(ex -> ex.authenticationEntryPoint(restAuthenticationEntryPoint))
                 .authorizeHttpRequests(auth -> auth
+                        // Dentro de /api/auth/** estos SI exigen sesion (van antes del permitAll):
+                        // con el token vencido /me respondia 500 (actor null) y el frontend cerraba
+                        // la sesion al recargar, en vez de recibir 401 y refrescar el token.
+                        .requestMatchers("/api/auth/me", "/api/auth/change-password", "/api/auth/aceptar-terminos").authenticated()
                         .requestMatchers("/api/auth/**", "/api/public/**", "/uploads/**").permitAll()
+                        // El reenvio interno a /error (p. ej. un /uploads que no existe) llega sin
+                        // sesion: sin esto respondia 401 en lugar del error real.
+                        .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);

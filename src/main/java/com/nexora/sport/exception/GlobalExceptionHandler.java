@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestControllerAdvice
@@ -47,6 +48,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(com.nexora.sport.service.DispositivoAccesoService.DispositivoNoVinculadoException.class)
     public ResponseEntity<ApiResponse<Void>> handleKioscoNoVinculado(RuntimeException ex) {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.error(ex.getMessage()));
+    }
+
+    /** Ventana de mantenimiento en curso (ver MantenimientoInterceptor): 503 con data.mantenimiento
+     *  para que el frontend cierre la sesion y muestre la pantalla de mantenimiento. */
+    @ExceptionHandler(MantenimientoActivoException.class)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> handleMantenimiento(MantenimientoActivoException ex) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("mantenimiento", true);
+        data.put("fin", ex.getFin());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(new ApiResponse<>(false, ex.getMessage(), data));
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)

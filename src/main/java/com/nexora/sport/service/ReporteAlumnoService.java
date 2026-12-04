@@ -2,7 +2,6 @@ package com.nexora.sport.service;
 
 import com.nexora.sport.dto.reportes.*;
 import com.nexora.sport.model.*;
-import com.nexora.sport.repository.AlumnoRepository;
 import com.nexora.sport.repository.AsistenciaRepository;
 import com.nexora.sport.repository.CentroRepository;
 import com.nexora.sport.repository.MembresiaRepository;
@@ -17,10 +16,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import static com.nexora.sport.service.ReporteUtils.*;
 
 /**
- * Reportes de Alumnos: activos/nuevos/bajas, retencion (basada en renovacion, ver
+ * Reportes de Alumnos: retencion (basada en renovacion, ver
  * formula documentada en {@link #retencion}) y riesgo de abandono (basado en reglas,
  * sin IA, ver seccion 15 del encargo).
  */
@@ -30,31 +28,18 @@ public class ReporteAlumnoService {
     /** Ventana de gracia (dias) despues de vencer una membresia para considerar que "renovo" (seccion 8). Documentado aqui a falta de config por centro. */
     private static final int VENTANA_GRACIA_RETENCION_DIAS = 30;
 
-    private final AlumnoRepository alumnoRepository;
     private final MembresiaRepository membresiaRepository;
     private final AsistenciaRepository asistenciaRepository;
     private final CentroRepository centroRepository;
     private final TenantScope tenantScope;
 
-    public ReporteAlumnoService(AlumnoRepository alumnoRepository, MembresiaRepository membresiaRepository,
+    public ReporteAlumnoService(MembresiaRepository membresiaRepository,
                                  AsistenciaRepository asistenciaRepository, CentroRepository centroRepository,
                                  TenantScope tenantScope) {
-        this.alumnoRepository = alumnoRepository;
         this.membresiaRepository = membresiaRepository;
         this.asistenciaRepository = asistenciaRepository;
         this.centroRepository = centroRepository;
         this.tenantScope = tenantScope;
-    }
-
-    @Transactional(readOnly = true)
-    public AlumnosResumenDto resumen(Usuario actor, LocalDate from, LocalDate to) {
-        Long centroId = tenantScope.scopeId(actor);
-        long activos = alumnoRepository.countByCentroIdAndEstadoAndDeletedAtIsNull(centroId, EstadoAlumno.ACTIVO);
-        long nuevos = alumnoRepository.countByCentroIdAndFechaIngresoBetweenAndDeletedAtIsNull(centroId, from, to);
-        long bajas = alumnoRepository.countByCentroIdAndFechaBajaBetween(centroId, from.atStartOfDay(), to.plusDays(1).atStartOfDay());
-        List<SeriePuntoDto> nuevosPorMes = alumnoRepository.nuevosPorMes(centroId, from, to).stream()
-                .map(r -> new SeriePuntoDto(toLocalDate(r[0]), BigDecimal.ZERO, toLong(r[2]))).toList();
-        return new AlumnosResumenDto(activos, nuevos, bajas, nuevosPorMes);
     }
 
     /**

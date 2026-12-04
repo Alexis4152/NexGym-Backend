@@ -8,6 +8,7 @@ import com.nexora.sport.model.Usuario;
 import com.nexora.sport.service.UsuarioService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -30,7 +31,7 @@ public class UsuarioController {
     public ApiResponse<PageResponse<UsuarioDto>> listar(@AuthenticationPrincipal Usuario actor,
                                                           @RequestParam(defaultValue = "0") int page,
                                                           @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(usuarioService.listar(actor, PageRequest.of(page, size)));
+        return ApiResponse.ok(usuarioService.listar(actor, PageRequest.of(page, size, Sort.by("id"))));
     }
 
     @PostMapping

@@ -17,7 +17,7 @@ public final class EnlacePantalla {
             "aceptar-terminos", "alumnos", "apartados", "arco", "asistencia", "aviso-de-privacidad", "caja",
             "catalogo-publico", "centro-info", "centros", "change-password", "clases", "compras", "correo-sistema",
             "cortes-caja", "creditos", "disciplinas", "disponibilidad", "dispositivos-acceso", "eliminar-cuenta",
-            "forgot-password", "instalaciones", "instructores", "inventario", "kiosco", "login", "logout", "membresias",
+            "forgot-password", "instalaciones", "instructores", "inventario", "kiosco", "login", "logout", "mantenimiento", "membresias",
             "mis-clases", "mis-solicitudes-arco", "notificaciones", "planes", "privacidad", "proveedores", "punto-venta",
             "reportes", "reset-password", "roles", "select-centro", "select-sucursal", "solicitudes-arco", "sucursales",
             "terminos", "tienda", "usuarios", "ventas", "api", "uploads", "assets", "static", "public", "admin",

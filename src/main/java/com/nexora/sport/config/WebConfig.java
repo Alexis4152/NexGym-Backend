@@ -1,5 +1,6 @@
 package com.nexora.sport.config;
 
+import com.nexora.sport.security.MantenimientoInterceptor;
 import com.nexora.sport.security.RateLimitInterceptor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
@@ -10,7 +11,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import java.nio.file.Paths;
 
 /** Sirve los archivos subidos (imagenes de articulos, etc.) desde app.uploads.dir en /uploads/**,
- *  y registra el limite de peticiones por IP de los endpoints publicos. */
+ *  registra el limite de peticiones por IP de los endpoints publicos y el corte por ventana
+ *  de mantenimiento en curso. */
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
 
@@ -18,15 +20,18 @@ public class WebConfig implements WebMvcConfigurer {
     private String uploadsDir;
 
     private final RateLimitInterceptor rateLimitInterceptor;
+    private final MantenimientoInterceptor mantenimientoInterceptor;
 
-    public WebConfig(RateLimitInterceptor rateLimitInterceptor) {
+    public WebConfig(RateLimitInterceptor rateLimitInterceptor, MantenimientoInterceptor mantenimientoInterceptor) {
         this.rateLimitInterceptor = rateLimitInterceptor;
+        this.mantenimientoInterceptor = mantenimientoInterceptor;
     }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        // El interceptor decide por peticion si le aplica alguna regla; lo demas pasa de largo.
+        // Cada interceptor decide por peticion si le aplica; lo demas pasa de largo.
         registry.addInterceptor(rateLimitInterceptor);
+        registry.addInterceptor(mantenimientoInterceptor);
     }
 
     @Override

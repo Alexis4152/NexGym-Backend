@@ -34,6 +34,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final MailService mailService;
     private final UsuarioService usuarioService;
+    private final VentanaMantenimientoService ventanaMantenimientoService;
 
     // Complementa el límite por IP (RateLimitInterceptor): ese frena probar muchas cuentas desde
     // una IP; este, el ataque contra UNA cuenta repartido entre varias IPs.
@@ -50,7 +51,8 @@ public class AuthService {
                         RefreshTokenRepository refreshTokenRepository,
                         PasswordResetTokenRepository passwordResetTokenRepository,
                         JwtTokenProvider jwtTokenProvider, PasswordEncoder passwordEncoder,
-                        MailService mailService, UsuarioService usuarioService) {
+                        MailService mailService, UsuarioService usuarioService,
+                        VentanaMantenimientoService ventanaMantenimientoService) {
         this.authenticationManager = authenticationManager;
         this.usuarioRepository = usuarioRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -59,6 +61,7 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
         this.mailService = mailService;
         this.usuarioService = usuarioService;
+        this.ventanaMantenimientoService = ventanaMantenimientoService;
     }
 
     public record LoginResult(LoginResponse response, String refreshToken) {}
@@ -84,6 +87,8 @@ public class AuthService {
         }
         Usuario usuario = usuarioRepository.findByEmailAndDeletedAtIsNull(request.email())
                 .orElseThrow(() -> new IllegalStateException("Credenciales invalidas"));
+        // Con una ventana de mantenimiento en curso solo entra el SUPER_ADMIN (503 para el resto).
+        ventanaMantenimientoService.validarPuedeOperar(usuario);
         if (usuario.getBloqueadoHasta() != null || (usuario.getIntentosFallidos() != null && usuario.getIntentosFallidos() > 0)) {
             usuario.setIntentosFallidos(0);
             usuario.setBloqueadoHasta(null);
@@ -132,6 +137,8 @@ public class AuthService {
             throw new IllegalStateException("Sesion expirada, inicia sesion de nuevo");
         }
         Usuario usuario = rt.getUsuario();
+        // Sesiones abiertas antes de la ventana: tampoco se renuevan mientras este en curso.
+        ventanaMantenimientoService.validarPuedeOperar(usuario);
         String accessToken = jwtTokenProvider.generateAccessToken(usuario.getEmail());
         return new LoginResponse(accessToken, usuarioService.toDto(usuario));
     }

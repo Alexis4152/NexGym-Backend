@@ -10,6 +10,7 @@ import com.nexora.sport.service.DocumentoInstructorService;
 import com.nexora.sport.service.InstructorService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -35,7 +36,7 @@ public class InstructorController {
                                                              @RequestParam(required = false) String q,
                                                              @RequestParam(defaultValue = "0") int page,
                                                              @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(instructorService.listar(actor, q, PageRequest.of(page, size)));
+        return ApiResponse.ok(instructorService.listar(actor, q, PageRequest.of(page, size, Sort.by("id"))));
     }
 
     @PostMapping

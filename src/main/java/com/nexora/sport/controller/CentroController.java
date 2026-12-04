@@ -38,7 +38,7 @@ public class CentroController {
     /** Lo que muestra el menu lateral: el centro en el que se trabaja, su logo y la sucursal activa. */
     public record CentroActualDto(Long id, String nombre, String logoUrl, Long sucursalId, String sucursalNombre,
                                   boolean creditosActivo, java.math.BigDecimal creditoLimiteAlumno,
-                                  boolean apartadosPagoTarjeta) {}
+                                  boolean apartadosPagoTarjeta, String colorPrimario) {}
 
     /**
      * Centro en el que trabaja el actor ahora (el suyo, o el que eligio actuar un SUPER_ADMIN o
@@ -71,7 +71,7 @@ public class CentroController {
             if (sucursalNombre == null) sucursalId = null;
         }
         return ApiResponse.ok(new CentroActualDto(c.id(), c.nombre(), c.logoUrl(), sucursalId, sucursalNombre,
-                c.creditosActivo(), c.creditoLimiteAlumno(), c.apartadosPagoTarjeta()));
+                c.creditosActivo(), c.creditoLimiteAlumno(), c.apartadosPagoTarjeta(), c.colorPrimario()));
     }
 
     @GetMapping
