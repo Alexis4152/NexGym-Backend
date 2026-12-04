@@ -39,10 +39,11 @@ public interface VentaItemRepository extends JpaRepository<VentaItem, Long> {
     List<Object[]> topProductosPorMargen(@Param("centroId") Long centroId, @Param("desde") LocalDateTime desde,
                                           @Param("hasta") LocalDateTime hasta, @Param("limit") int limit);
 
+    /** Un articulo puede tener varias categorias: se cuenta solo en la primera, para que los totales sumen lo vendido. */
     @Query(nativeQuery = true, value =
             "select c.id, coalesce(c.nombre, 'Sin categoria') as etiqueta, sum(vi.cantidad) as cantidad, coalesce(sum(vi.subtotal),0) as total " +
             "from venta_items vi join ventas v on v.id = vi.venta_id join articulos_inventario a on a.id = vi.articulo_id " +
-            "left join categorias_inventario c on c.id = a.categoria_id " +
+            "left join categorias_inventario c on c.id = (select min(ac.categoria_id) from articulo_categorias ac where ac.articulo_id = a.id) " +
             "where v.centro_id = :centroId and v.estado = 'COMPLETADA' and v.created_at >= :desde and v.created_at < :hasta " +
             "group by c.id, c.nombre order by total desc")
     List<Object[]> ventasPorCategoria(@Param("centroId") Long centroId, @Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
