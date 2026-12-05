@@ -83,7 +83,7 @@ public class AuthController {
     @PostMapping("/change-password")
     public ResponseEntity<ApiResponse<Void>> changePassword(@AuthenticationPrincipal Usuario actor,
                                                               @Valid @RequestBody ChangePasswordRequest request) {
-        authService.changePassword(actor, request.newPassword());
+        authService.changePassword(actor, request.currentPassword(), request.newPassword());
         return ResponseEntity.ok(ApiResponse.ok("Contrasena actualizada", null));
     }
 

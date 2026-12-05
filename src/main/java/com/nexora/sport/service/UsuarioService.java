@@ -74,7 +74,20 @@ public class UsuarioService {
     @Transactional(readOnly = true)
     public PageResponse<UsuarioDto> listar(Usuario actor, Pageable pageable) {
         Long centroId = tenantScope.scopeId(actor);
-        return PageResponse.of(usuarioRepository.findByCentroIdAndDeletedAtIsNull(centroId, pageable), this::toDto);
+        return PageResponse.of(usuarioRepository.findByCentroIdAndDeletedAtIsNull(centroId, pageable),
+                u -> toDto(u, puedeVerCorreo(actor, u)));
+    }
+
+    /**
+     * Quien NO es dueno/super admin solo ve el correo de cuentas de nivel ESTRICTAMENTE inferior
+     * (y el suyo propio): un Administrador no ve el correo del dueno ni el de otros administradores.
+     * El dueno (SUPERVISOR) y el SUPER_ADMIN ven todos. La cuenta sigue apareciendo en la lista;
+     * solo se oculta el correo (mismo criterio de jerarquia que {@link #assertPuedeGestionar}).
+     */
+    private boolean puedeVerCorreo(Usuario actor, Usuario objetivo) {
+        if (esDuenoOPlataforma(actor)) return true;
+        if (objetivo.getId().equals(actor.getId())) return true;
+        return rango(objetivo.getRol().getNivel()) > rango(actor.getRol().getNivel());
     }
 
     /** Resultado del alta: el usuario y si el correo con su acceso se pudo enviar (hallazgo B21). */
@@ -469,6 +482,11 @@ public class UsuarioService {
     }
 
     public UsuarioDto toDto(Usuario u) {
+        return toDto(u, true);
+    }
+
+    /** `incluirCorreo` = false oculta el correo (ver {@link #puedeVerCorreo}); el resto igual. */
+    public UsuarioDto toDto(Usuario u, boolean incluirCorreo) {
         Set<Permiso> efectivos = Arrays.stream(Permiso.values())
                 .filter(p -> PermisoEvaluator.tiene(u, p))
                 .collect(Collectors.toSet());
@@ -488,7 +506,7 @@ public class UsuarioService {
                 efectivos.stream().map(Enum::name).collect(Collectors.toSet()),
                 !u.getCentrosAdicionales().isEmpty(),
                 u.getNombre(),
-                u.getEmail(),
+                incluirCorreo ? u.getEmail() : null,
                 u.isActivo(),
                 u.isMustChangePassword(),
                 u.getTerminosAceptadosEn() == null || u.getAvisoPrivacidadAceptadoEn() == null,

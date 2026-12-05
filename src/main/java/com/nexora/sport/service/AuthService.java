@@ -195,7 +195,15 @@ public class AuthService {
     }
 
     @Transactional
-    public void changePassword(Usuario usuario, String newPassword) {
+    public void changePassword(Usuario usuario, String currentPassword, String newPassword) {
+        // En el primer login se pide la contraseña temporal para confirmar que es el dueño
+        // quien la cambia (no alguien que dejó la sesión abierta).
+        if (!passwordEncoder.matches(currentPassword, usuario.getPasswordHash())) {
+            throw new IllegalArgumentException("La contraseña temporal no es correcta");
+        }
+        if (passwordEncoder.matches(newPassword, usuario.getPasswordHash())) {
+            throw new IllegalArgumentException("La nueva contraseña debe ser distinta de la temporal");
+        }
         usuario.setPasswordHash(passwordEncoder.encode(newPassword));
         usuario.setMustChangePassword(false);
         usuarioRepository.save(usuario);
