@@ -345,6 +345,38 @@ public class InventarioService {
         }
     }
 
+    // ---- Movimientos (bitacora) ----
+    @Transactional(readOnly = true)
+    public PageResponse<MovimientoInventarioDto> listarMovimientos(Usuario actor, String q, String tipo,
+                                                                    Long usuarioId, java.time.LocalDateTime desde,
+                                                                    java.time.LocalDateTime hasta, Long sucursalIdFiltro,
+                                                                    Pageable pageable) {
+        Long centroId = tenantScope.scopeId(actor);
+        Long sucursalId = sucursalEfectiva(actor, sucursalIdFiltro);
+        String texto = (q == null || q.isBlank()) ? null : q;
+        TipoMovimientoInventario tipoEnum = (tipo == null || tipo.isBlank()) ? null : TipoMovimientoInventario.valueOf(tipo);
+        return PageResponse.of(
+                movimientoRepository.buscar(centroId, sucursalId, texto, tipoEnum, usuarioId, desde, hasta, pageable),
+                this::toMovimientoDto);
+    }
+
+    private MovimientoInventarioDto toMovimientoDto(MovimientoInventario m) {
+        ArticuloInventario a = m.getArticulo();
+        return new MovimientoInventarioDto(
+                m.getId(),
+                a != null ? a.getId() : null,
+                a != null ? a.getNombre() : null,
+                a != null && a.getSucursal() != null ? a.getSucursal().getId() : null,
+                a != null && a.getSucursal() != null ? a.getSucursal().getNombre() : null,
+                m.getTipo().name(),
+                m.getStockAnterior(),
+                m.getStockNuevo(),
+                m.getStockNuevo() - m.getStockAnterior(),
+                m.getRazon(),
+                m.getRegistradoPor() != null ? m.getRegistradoPor().getNombre() : null,
+                m.getCreatedAt());
+    }
+
     public ArticuloInventarioDto toDto(ArticuloInventario a) {
         String imagenUrl = imagenArticuloRepository.findFirstByArticuloIdAndEsPrincipalTrue(a.getId())
                 .map(ImagenArticulo::getRuta).orElse(a.getImagenUrl());

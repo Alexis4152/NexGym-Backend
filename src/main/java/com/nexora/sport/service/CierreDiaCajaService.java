@@ -36,16 +36,19 @@ public class CierreDiaCajaService {
     private final DestinatariosReporteCajaService destinatariosService;
     private final MailService mailService;
     private final BloqueoFilas bloqueoFilas;
+    private final String frontendUrl;
 
     public CierreDiaCajaService(CajaRegistradoraRepository cajaRepository, CorteCajaRepository corteRepository,
                                 ReporteCajaExcelService excelService, DestinatariosReporteCajaService destinatariosService,
-                                MailService mailService, BloqueoFilas bloqueoFilas) {
+                                MailService mailService, BloqueoFilas bloqueoFilas,
+                                @org.springframework.beans.factory.annotation.Value("${app.frontend.url}") String frontendUrl) {
         this.cajaRepository = cajaRepository;
         this.corteRepository = corteRepository;
         this.excelService = excelService;
         this.destinatariosService = destinatariosService;
         this.mailService = mailService;
         this.bloqueoFilas = bloqueoFilas;
+        this.frontendUrl = frontendUrl == null ? "" : frontendUrl.replaceAll("/+$", "");
     }
 
     /** true si la caja hizo su fin de dia y todavia no se reabre (ni por el programado ni por cambio de dia). */
@@ -70,15 +73,24 @@ public class CierreDiaCajaService {
         return cortes.size();
     }
 
-    /** Al llegar la hora de cierre automatico del centro (despues de cerrar los cortes abiertos). */
+    /**
+     * Al llegar la hora de cierre automatico del centro (despues de cerrar los cortes abiertos).
+     * La ventana la decide el job: {@code inicioDiaNegocio} es el arranque del dia que se reporta
+     * (si el cierre es de madrugada, es el dia ANTERIOR) y {@code hasta} es el momento del cierre
+     * (techo, para no incluir cortes del dia nuevo).
+     */
     @Transactional
-    public void finDiaProgramado(Centro centro) {
+    public void finDiaProgramado(Centro centro, LocalDateTime inicioDiaNegocio, LocalDateTime hasta) {
         for (CajaRegistradora caja : cajaRepository.findByCentroIdOrderByIdAsc(centro.getId())) {
             try {
-                List<CorteCaja> cortes = sinReportar(caja);
+                // Piso = el mas reciente entre el inicio del dia de negocio y el ultimo reporte de la
+                // caja (asi no se reenvia lo que ya salio en un fin de dia manual hecho esa noche).
+                LocalDateTime desde = caja.getUltimoFinDiaEn() != null && caja.getUltimoFinDiaEn().isAfter(inicioDiaNegocio)
+                        ? caja.getUltimoFinDiaEn() : inicioDiaNegocio;
+                List<CorteCaja> cortes = corteRepository.cerradosEntre(caja.getId(), desde, hasta);
                 if (!cortes.isEmpty()) {
                     enviar(caja, cortes);
-                    caja.setUltimoFinDiaEn(LocalDateTime.now());
+                    caja.setUltimoFinDiaEn(hasta);
                 }
                 caja.setFinDia(false);
                 cajaRepository.save(caja);
@@ -111,10 +123,17 @@ public class CierreDiaCajaService {
         String cuerpo = "Se hizo el corte de fin de día de " + caja.getNombre() + sucursal + " en " + centro.getNombre() + ".\n"
                 + "Incluye " + cortes.size() + " corte(s) del día (traspasos y corte final).\n\n"
                 + "Adjuntamos el reporte detallado en Excel.";
+        CorreoPlantilla.Marca marca = CorreoPlantilla.Marca.de(centro, frontendUrl);
+        String html = CorreoPlantilla.documento(marca, "Corte de fin de día",
+                "Reporte de fin de día de " + caja.getNombre() + " en " + centro.getNombre(),
+                CorreoPlantilla.parrafo("Se hizo el corte de fin de día de <b>" + CorreoPlantilla.esc(caja.getNombre() + sucursal)
+                    + "</b> en <b>" + CorreoPlantilla.esc(centro.getNombre()) + "</b>.")
+                + CorreoPlantilla.parrafo("Incluye <b>" + cortes.size() + "</b> corte(s) del día (traspasos y corte final).")
+                + CorreoPlantilla.parrafo("Adjuntamos el reporte detallado en Excel."));
         String archivo = "fin-de-dia-" + caja.getNombre().replaceAll("[^A-Za-z0-9_-]+", "-") + "-" + LocalDate.now() + ".xlsx";
         MailService.Remitente remitente = MailService.Remitente.de(centro);
         for (String email : para) {
-            mailService.enviarConAdjunto(remitente, email, asunto, cuerpo, archivo, excel);
+            mailService.enviarConAdjuntoHtml(remitente, email, asunto, cuerpo, html, archivo, excel);
         }
         log.info("Reporte de fin de dia de {} / {} ({} corte(s)) enviado a {} destinatario(s)",
                 centro.getNombre(), caja.getNombre(), cortes.size(), para.size());

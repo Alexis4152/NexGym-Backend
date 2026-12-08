@@ -389,20 +389,29 @@ public class ReporteCajaExcelService {
         dinero(total, 2, e, granTotal);
         r += 2;
 
-        encabezado(sheet, r++, e, "FOLIO", "FECHA", "CLIENTE", "MÉTODO", "VENDEDOR", "DESCUENTO", "TOTAL");
+        encabezado(sheet, r++, e, "FOLIO", "FECHA", "CLIENTE", "DETALLE", "MÉTODO", "VENDEDOR", "DESCUENTO", "TOTAL");
         for (Map.Entry<CorteCaja, List<Venta>> entry : ventasPorCorte.entrySet()) {
             for (Venta v : entry.getValue()) {
                 Row row = sheet.createRow(r++);
                 row.createCell(0).setCellValue(v.getId());
                 row.createCell(1).setCellValue(v.getCreatedAt() != null ? v.getCreatedAt().format(FMT) : "—");
                 row.createCell(2).setCellValue(v.getClienteNombre() != null && !v.getClienteNombre().isBlank() ? v.getClienteNombre() : "—");
-                row.createCell(3).setCellValue(metodo(v.getMetodoPago()));
-                row.createCell(4).setCellValue(entry.getKey().getUsuario().getNombre());
-                dinero(row, 5, e, v.getDescuento());
-                dinero(row, 6, e, v.getTotal());
+                row.createCell(3).setCellValue(detalleVenta(v));
+                row.createCell(4).setCellValue(metodo(v.getMetodoPago()));
+                row.createCell(5).setCellValue(entry.getKey().getUsuario().getNombre());
+                dinero(row, 6, e, v.getDescuento());
+                dinero(row, 7, e, v.getTotal());
             }
         }
-        autoajustar(sheet, 7);
+        autoajustar(sheet, 8);
+    }
+
+    /** Articulos de una venta, resumidos para la columna DETALLE: "2× Proteína, 1× Shaker". */
+    private static String detalleVenta(Venta v) {
+        if (v.getItems() == null || v.getItems().isEmpty()) return "—";
+        return v.getItems().stream()
+                .map(it -> it.getCantidad() + "× " + (it.getArticuloNombre() != null ? it.getArticuloNombre() : "artículo"))
+                .collect(Collectors.joining(", "));
     }
 
     private void productos(Sheet sheet, Estilos e, Map<CorteCaja, List<Venta>> ventasPorCorte) {

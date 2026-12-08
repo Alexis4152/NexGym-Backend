@@ -249,9 +249,17 @@ public class UsuarioService {
             }
             String anterior = cuenta.getEmail();
             cuenta.setEmail(email);
-            mailService.send(email, "Tu usuario de acceso cambio (NexoraSport)",
-                    "Tu usuario para iniciar sesion ahora es: " + email +
-                            "\n(antes: " + anterior + "). Tu contrasena no cambio.");
+            String textoCambio = "Tu usuario para iniciar sesion ahora es: " + email +
+                    "\n(antes: " + anterior + "). Tu contrasena no cambio.";
+            CorreoPlantilla.Marca marcaCambio = CorreoPlantilla.Marca.de(cuenta.getCentro(), frontendUrl);
+            String htmlCambio = CorreoPlantilla.documento(marcaCambio, "Tu usuario de acceso cambió",
+                    "Tu correo para iniciar sesión cambió. Tu contraseña sigue igual.",
+                    CorreoPlantilla.parrafo("Te avisamos que tu usuario para iniciar sesión cambió.")
+                    + CorreoPlantilla.cajaDato(marcaCambio, "Tu nuevo usuario",
+                        "<span style=\"font-size:15px;color:#0f172a;word-break:break-all;\">" + CorreoPlantilla.esc(email) + "</span>")
+                    + CorreoPlantilla.parrafo("Antes era: <b>" + CorreoPlantilla.esc(anterior) + "</b>. Tu contraseña no cambió."));
+            mailService.enviarHtml(MailService.Remitente.de(cuenta.getCentro()), email,
+                    "Tu usuario de acceso cambió (NexoraSport)", textoCambio, htmlCambio);
         }
         cuenta.setNombre(nombre);
         if (esCuentaInstructor && !sucursales.isEmpty()) {

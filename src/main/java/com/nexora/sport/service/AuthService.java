@@ -137,6 +137,11 @@ public class AuthService {
             throw new IllegalStateException("Sesion expirada, inicia sesion de nuevo");
         }
         Usuario usuario = rt.getUsuario();
+        // Una cuenta desactivada (o borrada) estando la sesion abierta tampoco puede renovar su
+        // token: se bloquea aqui ademas de en JwtAuthFilter (defensa en profundidad).
+        if (!usuario.isEnabled()) {
+            throw new com.nexora.sport.exception.CuentaDesactivadaException("Tu cuenta fue desactivada. Contacta a tu administrador.");
+        }
         // Sesiones abiertas antes de la ventana: tampoco se renuevan mientras este en curso.
         ventanaMantenimientoService.validarPuedeOperar(usuario);
         String accessToken = jwtTokenProvider.generateAccessToken(usuario.getEmail());
@@ -170,7 +175,19 @@ public class AuthService {
                     "Si el enlace no abre, entra a " + frontendUrl + "/reset-password y pega ahí este código:\n" +
                     token.getToken() + "\n\n" +
                     "Si tú no solicitaste este cambio, ignora este correo; tu contraseña sigue igual.";
-            mailService.send(usuario.getEmail(), "Recupera tu contraseña - NexoraSport", cuerpo);
+            // Mismo diseño de marca que el resto de correos, con el color del centro del usuario.
+            CorreoPlantilla.Marca marca = CorreoPlantilla.Marca.de(usuario.getCentro(), frontendUrl);
+            String html = CorreoPlantilla.documento(marca, "Recupera tu contraseña",
+                    "Restablece tu contraseña en NexoraSport. El enlace vence en 30 minutos.",
+                    CorreoPlantilla.parrafo("Recibimos una solicitud para restablecer tu contraseña.")
+                    + CorreoPlantilla.parrafo("Da clic en el botón para continuar. El enlace vence en <b>30 minutos</b>.")
+                    + CorreoPlantilla.boton(marca, "Restablecer contraseña", enlace)
+                    + CorreoPlantilla.cajaDato(marca, "O pega este código en la pantalla de recuperación",
+                        "<span style=\"font-family:Consolas,'Courier New',monospace;font-size:18px;font-weight:700;letter-spacing:2px;color:#0f172a;\">"
+                        + CorreoPlantilla.esc(token.getToken()) + "</span>")
+                    + CorreoPlantilla.aviso("Si tú no solicitaste este cambio, ignora este correo; tu contraseña sigue igual."));
+            mailService.enviarHtml(MailService.Remitente.de(usuario.getCentro()), usuario.getEmail(),
+                    "Recupera tu contraseña - NexoraSport", cuerpo, html);
         });
         // Respuesta generica sin importar si el correo existe, para no filtrar informacion.
     }

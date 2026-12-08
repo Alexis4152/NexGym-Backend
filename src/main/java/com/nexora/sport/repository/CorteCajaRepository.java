@@ -70,4 +70,12 @@ public interface CorteCajaRepository extends JpaRepository<CorteCaja, Long> {
     @Query("select c from CorteCaja c where c.cajaRegistradora.id = :cajaId " +
            "and c.estado = com.nexora.sport.model.EstadoCorteCaja.CERRADO and c.cerradoEn > :desde order by c.cerradoEn")
     List<CorteCaja> cerradosDesde(@Param("cajaId") Long cajaId, @Param("desde") LocalDateTime desde);
+
+    /** Cortes cerrados de una caja dentro de una ventana (reporte del cierre automatico: el techo
+     * evita que se cuele un corte del dia nuevo cuando el cierre es de madrugada). */
+    @Query("select c from CorteCaja c where c.cajaRegistradora.id = :cajaId " +
+           "and c.estado = com.nexora.sport.model.EstadoCorteCaja.CERRADO " +
+           "and c.cerradoEn > :desde and c.cerradoEn <= :hasta order by c.cerradoEn")
+    List<CorteCaja> cerradosEntre(@Param("cajaId") Long cajaId, @Param("desde") LocalDateTime desde,
+                                  @Param("hasta") LocalDateTime hasta);
 }

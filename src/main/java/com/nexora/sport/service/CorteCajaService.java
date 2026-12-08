@@ -447,6 +447,12 @@ public class CorteCajaService {
         cerrarInterno(c, calculadora.resumir(c), null, MetodoConteo.NO_CONTADO, null, null, NOTA_CIERRE_AUTOMATICO, null);
     }
 
+    /** Antes de esta hora, el cierre automatico se considera "de madrugada": reporta el dia de
+     * negocio ANTERIOR (colchon de gracia -- el negocio pudo seguir trabajando pasada la
+     * medianoche). A partir de esta hora, el cierre pertenece al mismo dia. Fase 1: umbral fijo
+     * (mas adelante podria salir de una hora de inicio de dia configurable por centro). */
+    private static final LocalTime CORTE_MADRUGADA_HASTA = LocalTime.of(4, 0);
+
     /** Lo llama CorteCajaAutoCloseJob cada minuto: por cada centro con hora de cierre automatico
      * configurada, si ya paso esa hora y todavia no corrio hoy, cierra todos sus cortes abiertos. */
     @Transactional
@@ -464,9 +470,15 @@ public class CorteCajaService {
                     log.error("Fallo el cierre automatico del corte {} (centro {}): {}", corte.getId(), centro.getId(), e.getMessage(), e);
                 }
             }
+            // El cierre de madrugada (hora < CORTE_MADRUGADA_HASTA) reporta el dia ANTERIOR: todo lo
+            // trabajado el dia que acaba de terminar, no lo del dia nuevo. El techo (ahora) deja fuera
+            // cualquier corte ya del dia nuevo.
+            LocalDate diaDeNegocio = centro.getHoraCierreAutomaticoCorte().isBefore(CORTE_MADRUGADA_HASTA)
+                    ? hoy.minusDays(1) : hoy;
+            LocalDateTime hasta = LocalDateTime.now();
             // Reporta las cajas que no hicieron su corte de fin de dia y las reabre para manana.
             try {
-                cierreDiaService.finDiaProgramado(centro);
+                cierreDiaService.finDiaProgramado(centro, diaDeNegocio.atStartOfDay(), hasta);
             } catch (RuntimeException e) {
                 log.error("Fallo el fin de dia programado del centro {}: {}", centro.getId(), e.getMessage(), e);
             }

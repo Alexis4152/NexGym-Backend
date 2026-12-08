@@ -25,10 +25,13 @@ public class NotificacionEmailDispatcher {
 
     private final NotificacionEnvioRepository envioRepository;
     private final MailService mailService;
+    private final String frontendUrl;
 
-    public NotificacionEmailDispatcher(NotificacionEnvioRepository envioRepository, MailService mailService) {
+    public NotificacionEmailDispatcher(NotificacionEnvioRepository envioRepository, MailService mailService,
+                                       @org.springframework.beans.factory.annotation.Value("${app.frontend.url}") String frontendUrl) {
         this.envioRepository = envioRepository;
         this.mailService = mailService;
+        this.frontendUrl = frontendUrl == null ? "" : frontendUrl.replaceAll("/+$", "");
     }
 
     @Async
@@ -51,7 +54,13 @@ public class NotificacionEmailDispatcher {
     private void intentar(NotificacionEnvio envio) {
         envio.setIntentos(envio.getIntentos() + 1);
         try {
-            mailService.sendSync(MailService.Remitente.de(envio.getNotificacion().getCentro()), envio.getDestino(), envio.getNotificacion().getTitulo(), envio.getNotificacion().getMensaje());
+            var centro = envio.getNotificacion().getCentro();
+            String titulo = envio.getNotificacion().getTitulo();
+            String mensaje = envio.getNotificacion().getMensaje();
+            CorreoPlantilla.Marca marca = CorreoPlantilla.Marca.de(centro, frontendUrl);
+            String html = CorreoPlantilla.documento(marca, titulo, titulo,
+                    CorreoPlantilla.parrafo(CorreoPlantilla.esc(mensaje).replace("\n", "<br>")));
+            mailService.sendSyncHtml(MailService.Remitente.de(centro), envio.getDestino(), titulo, mensaje, html);
             envio.setEstado(EstadoEnvio.ENVIADA);
             envio.setEnviadoEn(LocalDateTime.now());
             envio.setError(null);

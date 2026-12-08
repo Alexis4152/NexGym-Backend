@@ -18,6 +18,17 @@ public interface AlumnoRepository extends JpaRepository<Alumno, Long> {
     Page<Alumno> findByCentroIdAndDeletedAtIsNullAndNombreContainingIgnoreCase(
             Long centroId, String nombre, Pageable pageable);
 
+    /** Busqueda por NOMBRE o TELEFONO (para identificar al alumno correcto, p. ej. al registrar una
+     * membresia). `soloDigitos` son los digitos de lo tecleado; si viene vacio no filtra por telefono
+     * (asi un nombre sin numeros no empata con todos los telefonos). */
+    @Query("select a from Alumno a where a.centro.id = :centroId and a.deletedAt is null and (" +
+           "lower(a.nombre) like lower(concat('%', :q, '%')) " +
+           "or (:soloDigitos <> '' and replace(replace(replace(replace(replace(a.telefono, ' ', ''), '-', ''), '(', ''), ')', ''), '+', '') " +
+           "    like concat('%', :soloDigitos, '%'))" +
+           ") order by a.nombre")
+    Page<Alumno> buscarNombreOTelefono(@Param("centroId") Long centroId, @Param("q") String q,
+                                        @Param("soloDigitos") String soloDigitos, Pageable pageable);
+
     /** Alumnos "registrados" a un grupo de clases (ver AlcanceInstructorService): inscritos a la
      * disciplina, con membresia vigente/pendiente que la cubra, o con reserva activa en alguna de
      * esas clases. `disciplinaIds`/`claseIds` NUNCA vacios (el servicio corta antes). */

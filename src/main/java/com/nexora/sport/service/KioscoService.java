@@ -52,6 +52,11 @@ public class KioscoService {
     private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("H:mm");
     static final String PASA_A_RECEPCION = "Pasa a recepción, por favor.";
 
+    // Nivel = color de la pantalla para el alumno (verde / amarillo / rojo), independiente del tipo.
+    static final String NIVEL_EXITO = "EXITO";
+    static final String NIVEL_ADVERTENCIA = "ADVERTENCIA";
+    static final String NIVEL_ERROR = "ERROR";
+
     private final DispositivoAccesoService dispositivoService;
     private final AsistenciaService asistenciaService;
     private final AlumnoRepository alumnoRepository;
@@ -112,8 +117,12 @@ public class KioscoService {
         } catch (RuntimeException e) {
             // P. ej. otro alumno tomo el ultimo lugar un instante antes.
             log.info("Kiosco {}: no se pudo registrar a {}: {}", plan.dispositivo().getId(), plan.alumnoId(), e.getMessage());
-            ResultadoDto r = rechazo(plan.fotoUrl(), "No pudimos registrar tu entrada", e.getMessage().contains("llena")
-                    ? "La clase se acaba de llenar." : "Algo cambió mientras registrábamos.", PASA_A_RECEPCION);
+            boolean seLleno = e.getMessage() != null && e.getMessage().contains("llena");
+            ResultadoDto r = seLleno
+                    ? advertencia(plan.fotoUrl(), "La clase se acaba de llenar",
+                            "Alguien tomó el último lugar hace un momento.", "Pregunta en recepción por otro horario.")
+                    : rechazo(plan.fotoUrl(), "No pudimos registrar tu entrada",
+                            "Algo cambió mientras te registrábamos.", PASA_A_RECEPCION);
             guardarEvento(conDetalle(plan, r, plan.nombreCompleto() + ": no se pudo registrar (" + e.getMessage() + ")"),
                     ResultadoAcceso.RECHAZADO, null);
             return r;
@@ -140,7 +149,7 @@ public class KioscoService {
         Optional<Alumno> encontrado = alumnoRepository.findByCodigoQrAndDeletedAtIsNull(AlumnoService.normalizarQr(request.qr()))
                 .filter(a -> a.getCentro().getId().equals(d.getCentro().getId()));
         if (encontrado.isEmpty()) {
-            ResultadoDto r = rechazo(null, "No reconocemos este código", "Verifica que sea tu código de acceso.", PASA_A_RECEPCION);
+            ResultadoDto r = rechazo(null, "No reconocimos tu código", "Revisa que sea tu código de acceso del gimnasio.", PASA_A_RECEPCION);
             return new Plan(d, null, null, null, null, r, "Se escaneó un código que no es de ningún alumno del centro.", null, null, "");
         }
         Alumno alumno = encontrado.get();
@@ -149,7 +158,7 @@ public class KioscoService {
         String foto = alumno.getFotoUrl();
 
         if (alumno.getEstado() != EstadoAlumno.ACTIVO) {
-            ResultadoDto r = rechazo(foto, "Tu cuenta no está activa", "Hola, " + primer + ".", PASA_A_RECEPCION);
+            ResultadoDto r = rechazo(foto, "Tu cuenta está inactiva", "Hola, " + primer + ". Con gusto te ayudamos a reactivarla.", PASA_A_RECEPCION);
             return plan(d, alumno, r, nombre + " intentó entrar, pero está " + alumno.getEstado().name().toLowerCase() + ".", null, null);
         }
 
@@ -171,7 +180,7 @@ public class KioscoService {
                             : o.accesoLibre() && Objects.equals(o.disciplinaId(), request.disciplinaId()))
                     .findFirst();
             if (elegida.isEmpty()) {
-                ResultadoDto r = rechazo(foto, "Esa opción ya no está disponible", "Vuelve a escanear tu código.", null);
+                ResultadoDto r = advertencia(foto, "Esa opción ya no está disponible", "Vuelve a escanear tu código, por favor.", null);
                 return plan(d, alumno, r, nombre + " eligió una opción que ya no estaba disponible.", null, null);
             }
             Opcion o = elegida.get();
@@ -189,7 +198,7 @@ public class KioscoService {
             return planRegistro(d, alumno, disponibles.get(0).getKey(), disponibles.get(0).getValue());
         }
         List<OpcionDto> opciones = disponibles.stream().map(e -> opcionDto(e.getKey(), e.getValue(), disponibles)).toList();
-        ResultadoDto r = new ResultadoDto("ELEGIR", "¡Hola, " + primer + "!", "¿A qué vienes hoy?", "Toca una opción.",
+        ResultadoDto r = new ResultadoDto("ELEGIR", "ELEGIR", "¡Hola, " + primer + "!", "¿A qué vienes hoy?", "Toca una opción.",
                 foto, opciones, false);
         return plan(d, alumno, r, null, null, null);
     }
@@ -210,7 +219,7 @@ public class KioscoService {
             return plan(d, alumno, r, motivoPersonal, null, null);
         }
         String proxima = proximaClase(d, usables);
-        ResultadoDto r = rechazo(alumno.getFotoUrl(), "No tienes clase en este horario",
+        ResultadoDto r = advertencia(alumno.getFotoUrl(), "Aún no es hora de tu clase",
                 proxima != null ? "Tu próxima clase hoy es " + proxima + "." : "Hoy ya no tienes clases en esta sucursal.",
                 proxima != null ? "Puedes entrar desde " + AsistenciaService.MINUTOS_ANTES_DE_CLASE + " minutos antes." : null);
         return plan(d, alumno, r, motivoPersonal, null, null);
@@ -222,8 +231,8 @@ public class KioscoService {
         String primer = primerNombre(alumno.getNombre());
         if (o.yaRegistrada()) {
             String hora = horaDeEntrada(alumno, o);
-            ResultadoDto r = new ResultadoDto(ResultadoAcceso.YA_REGISTRADO.name(), "Ya registraste tu entrada",
-                    "Hola, " + primer + ". Entraste a " + o.disciplinaNombre() + (hora != null ? " a las " + hora : "") + ".",
+            ResultadoDto r = new ResultadoDto(ResultadoAcceso.YA_REGISTRADO.name(), NIVEL_ADVERTENCIA, "Ya registraste tu entrada",
+                    "Hola, " + primer + ". Entraste a " + o.disciplinaNombre() + (hora != null ? " a las " + hora : "") + ". ¡Disfruta tu clase!",
                     null, foto, List.of(), true);
             return plan(d, alumno, r, alumno.getNombre() + " volvió a escanear: ya tenía registrada su entrada a "
                     + descripcion(o) + ".", null, null);
@@ -231,14 +240,14 @@ public class KioscoService {
         boolean llena = !o.accesoLibre() && !o.horarioFijo() && !o.reservada()
                 && o.lugaresDisponibles() != null && o.lugaresDisponibles() <= 0;
         if (llena) {
-            ResultadoDto r = rechazo(foto, "Clase llena",
+            ResultadoDto r = advertencia(foto, "Clase llena",
                     o.disciplinaNombre() + " de las " + hora(o.horaInicio()) + " ya no tiene lugares.",
                     "Solo pueden entrar quienes tienen ese horario o reserva. " + PASA_A_RECEPCION);
             return plan(d, alumno, r, alumno.getNombre() + " no pudo entrar a " + descripcion(o) + ": " + o.bloqueo(), null, null);
         }
         boolean adeudo = o.bloqueo() != null && o.bloqueo().toLowerCase(Locale.ROOT).contains("saldo");
         ResultadoDto r = adeudo
-                ? rechazo(foto, "Tienes un pago pendiente", "Hola, " + primer + ".", PASA_A_RECEPCION)
+                ? advertencia(foto, "Tienes un pago pendiente", "Hola, " + primer + ". En recepción lo resolvemos rápido.", PASA_A_RECEPCION)
                 : rechazo(foto, "No pudimos registrar tu entrada", "Hola, " + primer + ".", PASA_A_RECEPCION);
         return plan(d, alumno, r, alumno.getNombre() + " no pudo entrar a " + descripcion(o) + ": " + o.bloqueo(), null, null);
     }
@@ -259,11 +268,24 @@ public class KioscoService {
             indicacion = null;
         }
         return new ResultadoDto(fueraDeHorario ? ResultadoAcceso.ENTRADA_FUERA_HORARIO.name() : ResultadoAcceso.ENTRADA.name(),
+                fueraDeHorario ? NIVEL_ADVERTENCIA : NIVEL_EXITO,
                 "¡Hola, " + plan.primerNombre() + "!", mensaje, indicacion, plan.fotoUrl(), List.of(), true);
     }
 
+    /** Rechazo en ROJO: error real o cuenta/membresia que no permite entrar (vencida, suspendida,
+     * cancelada, inactiva, QR desconocido). */
     private static ResultadoDto rechazo(String foto, String titulo, String mensaje, String indicacion) {
-        return new ResultadoDto(ResultadoAcceso.RECHAZADO.name(), titulo, mensaje, indicacion, foto, List.of(), false);
+        return rechazo(foto, titulo, mensaje, indicacion, NIVEL_ERROR);
+    }
+
+    /** Aviso en AMARILLO: no entra ahora, pero no es un problema de su cuenta (clase llena, sin
+     * clase a esta hora, opcion que ya no esta, pago pendiente que recepcion puede resolver). */
+    private static ResultadoDto advertencia(String foto, String titulo, String mensaje, String indicacion) {
+        return rechazo(foto, titulo, mensaje, indicacion, NIVEL_ADVERTENCIA);
+    }
+
+    private static ResultadoDto rechazo(String foto, String titulo, String mensaje, String indicacion, String nivel) {
+        return new ResultadoDto(ResultadoAcceso.RECHAZADO.name(), nivel, titulo, mensaje, indicacion, foto, List.of(), false);
     }
 
     /** El motivo de no tener membresia, dicho al alumno (misma logica que MembresiaService#motivoSinMembresia). */

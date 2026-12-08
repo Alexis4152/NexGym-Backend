@@ -38,6 +38,19 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 if (SecurityContextHolder.getContext().getAuthentication() == null) {
                     try {
                         UserDetails user = userDetailsService.loadUserByUsername(email);
+                        // Token valido, pero la cuenta fue desactivada (o borrada) EN CALIENTE, estando
+                        // la sesion abierta: se corta aqui mismo con un 403 y una senal reconocible
+                        // (CUENTA_DESACTIVADA) para que el frontend muestre el aviso y mande al login.
+                        // Sin esto, un usuario desactivado seguiria operando hasta que expirara su JWT.
+                        if (!user.isEnabled()) {
+                            SecurityContextHolder.clearContext();
+                            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                            response.setContentType("application/json;charset=UTF-8");
+                            response.getWriter().write(
+                                    "{\"success\":false,\"message\":\"Tu cuenta fue desactivada. Contacta a tu administrador.\","
+                                            + "\"data\":{\"code\":\"CUENTA_DESACTIVADA\"}}");
+                            return;
+                        }
                         var auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
                         auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                         SecurityContextHolder.getContext().setAuthentication(auth);

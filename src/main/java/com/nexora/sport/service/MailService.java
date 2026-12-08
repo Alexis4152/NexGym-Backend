@@ -123,6 +123,40 @@ public class MailService {
         }
     }
 
+    /** Version @Async y "best effort" de {@link #sendSyncHtml}: el cliente muestra el HTML y, si
+     * no puede, el texto plano. Para correos de marca que no deben tumbar la operacion que los dispara. */
+    @Async
+    public void enviarHtml(Remitente remitente, String to, String subject, String texto, String html) {
+        if (to == null || to.isBlank()) return;
+        MailConfig cfg = mailConfigService.getEntity();
+        if (!listo(cfg)) {
+            log.warn("Envio de correo deshabilitado o sin cuenta configurada; se omite \"{}\" para {}", subject, to);
+            return;
+        }
+        try {
+            enviar(cfg, remitente, to, subject, texto, html, null, null);
+        } catch (Exception e) {
+            log.warn("No se pudo enviar correo a {}: {}", to, e.getMessage());
+        }
+    }
+
+    /** Como {@link #enviarConAdjunto} pero con cuerpo HTML (de marca) ademas del adjunto. */
+    @Async
+    public void enviarConAdjuntoHtml(Remitente remitente, String to, String subject, String texto, String html,
+                                     String nombreArchivo, byte[] adjunto) {
+        if (to == null || to.isBlank()) return;
+        MailConfig cfg = mailConfigService.getEntity();
+        if (!listo(cfg)) {
+            log.warn("Envio de correo deshabilitado o sin cuenta configurada; se omite \"{}\" para {}", subject, to);
+            return;
+        }
+        try {
+            enviar(cfg, remitente, to, subject, texto, html, nombreArchivo, adjunto);
+        } catch (Exception e) {
+            log.warn("No se pudo enviar correo con adjunto a {}: {}", to, e.getMessage());
+        }
+    }
+
     @Async
     public void enviarConAdjunto(Remitente remitente, String to, String subject, String body,
                                  String nombreArchivo, byte[] adjunto) {

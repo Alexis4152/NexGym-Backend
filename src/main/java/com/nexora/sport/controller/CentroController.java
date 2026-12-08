@@ -35,10 +35,14 @@ public class CentroController {
         this.sucursalRepository = sucursalRepository;
     }
 
-    /** Lo que muestra el menu lateral: el centro en el que se trabaja, su logo y la sucursal activa. */
+    /** Lo que muestra el menu lateral: el centro en el que se trabaja, su logo y la sucursal activa.
+     * Incluye tambien el catalogo publico (para el acceso directo a la tienda en la barra superior)
+     * y los datos de transferencia del centro (panel informativo al cobrar por transferencia). */
     public record CentroActualDto(Long id, String nombre, String logoUrl, Long sucursalId, String sucursalNombre,
                                   boolean creditosActivo, java.math.BigDecimal creditoLimiteAlumno,
-                                  boolean apartadosPagoTarjeta, String colorPrimario) {}
+                                  boolean apartadosPagoTarjeta, String colorPrimario,
+                                  boolean catalogoPublicoActivo, String slugPublico,
+                                  com.nexora.sport.dto.DatosTransferenciaDto transferencia) {}
 
     /**
      * Centro en el que trabaja el actor ahora (el suyo, o el que eligio actuar un SUPER_ADMIN o
@@ -71,7 +75,8 @@ public class CentroController {
             if (sucursalNombre == null) sucursalId = null;
         }
         return ApiResponse.ok(new CentroActualDto(c.id(), c.nombre(), c.logoUrl(), sucursalId, sucursalNombre,
-                c.creditosActivo(), c.creditoLimiteAlumno(), c.apartadosPagoTarjeta(), c.colorPrimario()));
+                c.creditosActivo(), c.creditoLimiteAlumno(), c.apartadosPagoTarjeta(), c.colorPrimario(),
+                c.catalogoPublicoActivo(), c.slugPublico(), c.transferencia()));
     }
 
     @GetMapping

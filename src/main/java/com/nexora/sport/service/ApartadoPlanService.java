@@ -52,6 +52,7 @@ public class ApartadoPlanService {
     private final ReglaMembresiasDelAlumno reglaMembresias;
     private final FileStorageService fileStorageService;
     private final BloqueoFilas bloqueoFilas;
+    private final String frontendUrl;
 
     private static final Set<String> COMPROBANTE_TIPOS = Set.of("image/png", "image/jpeg", "image/webp");
     private static final long COMPROBANTE_MAX = 5L * 1024 * 1024;
@@ -62,7 +63,9 @@ public class ApartadoPlanService {
                                 CajaService cajaService, MailService mailService, AlumnoService alumnoService,
                                 MembresiaService membresiaService, NotificacionService notificacionService,
                                 TenantScope tenantScope, ReglaMembresiasDelAlumno reglaMembresias,
-                                FileStorageService fileStorageService, BloqueoFilas bloqueoFilas) {
+                                FileStorageService fileStorageService, BloqueoFilas bloqueoFilas,
+                                @org.springframework.beans.factory.annotation.Value("${app.frontend.url}") String frontendUrl) {
+        this.frontendUrl = frontendUrl == null ? "" : frontendUrl.replaceAll("/+$", "");
         this.fileStorageService = fileStorageService;
         this.bloqueoFilas = bloqueoFilas;
         this.reglaMembresias = reglaMembresias;
@@ -145,12 +148,23 @@ public class ApartadoPlanService {
         }
         notificacionService.notificarApartadoPlanNuevo(apartado);
         if (porTransferencia) {
-            mailService.send(MailService.Remitente.de(centro), apartado.getClienteEmail(), "Tu apartado #" + apartado.getId() + " en " + centro.getNombre(),
-                    "Apartaste el plan \"" + apartado.getPlanNombreSnapshot() + "\".\n\n"
-                            + "Anticipo por transferir: $" + apartado.getMontoAnticipo() + "\n" + datosDeCuenta(centro)
-                            + "Concepto: Apartado " + apartado.getId() + "\n\n"
-                            + "Cuando revisemos que el depósito llegó te avisaremos por correo. Guarda tu comprobante: "
-                            + "lo tendrás que mostrar al presentarte.");
+            String textoCreado = "Apartaste el plan \"" + apartado.getPlanNombreSnapshot() + "\".\n\n"
+                    + "Anticipo por transferir: $" + apartado.getMontoAnticipo() + "\n" + datosDeCuenta(centro)
+                    + "Concepto: Apartado " + apartado.getId() + "\n\n"
+                    + "Cuando revisemos que el depósito llegó te avisaremos por correo. Guarda tu comprobante: "
+                    + "lo tendrás que mostrar al presentarte.";
+            CorreoPlantilla.Marca marca = CorreoPlantilla.Marca.de(centro, frontendUrl);
+            String htmlCreado = CorreoPlantilla.documento(marca, "Tu apartado #" + apartado.getId(),
+                    "Apartaste el plan " + apartado.getPlanNombreSnapshot(),
+                    CorreoPlantilla.parrafo("Apartaste el plan <b>" + CorreoPlantilla.esc(apartado.getPlanNombreSnapshot()) + "</b>.")
+                    + CorreoPlantilla.cajaDato(marca, "Anticipo por transferir",
+                        "<span style=\"font-size:16px;font-weight:700;color:#0f172a;\">$" + apartado.getMontoAnticipo() + "</span>")
+                    + CorreoPlantilla.cajaDato(marca, "Datos para la transferencia",
+                        cuentaHtml(centro) + "Concepto: <b>Apartado " + apartado.getId() + "</b>")
+                    + CorreoPlantilla.parrafo("Cuando revisemos que el depósito llegó te avisaremos por correo. "
+                        + "Guarda tu comprobante: lo tendrás que mostrar al presentarte."));
+            mailService.enviarHtml(MailService.Remitente.de(centro), apartado.getClienteEmail(),
+                    "Tu apartado #" + apartado.getId() + " en " + centro.getNombre(), textoCreado, htmlCreado);
         }
 
         return new PublicApartadoPlanResponseDto(apartado.getId(), apartado.getEstado().name(), apartado.getMontoAnticipo(),
@@ -162,6 +176,17 @@ public class ApartadoPlanService {
                 + (c.getTransferenciaClabe() != null ? "CLABE: " + c.getTransferenciaClabe() + "\n" : "")
                 + (c.getTransferenciaCuenta() != null ? "Cuenta o tarjeta: " + c.getTransferenciaCuenta() + "\n" : "")
                 + (c.getTransferenciaInstrucciones() != null ? c.getTransferenciaInstrucciones() + "\n" : "");
+    }
+
+    /** Datos de la cuenta del centro en HTML (para el correo de marca al cliente). */
+    private static String cuentaHtml(Centro c) {
+        StringBuilder b = new StringBuilder();
+        if (c.getTransferenciaBanco() != null) b.append("Banco: <b>").append(CorreoPlantilla.esc(c.getTransferenciaBanco())).append("</b><br>");
+        if (c.getTransferenciaTitular() != null) b.append("Titular: <b>").append(CorreoPlantilla.esc(c.getTransferenciaTitular())).append("</b><br>");
+        if (c.getTransferenciaClabe() != null) b.append("CLABE: <b>").append(CorreoPlantilla.esc(c.getTransferenciaClabe())).append("</b><br>");
+        if (c.getTransferenciaCuenta() != null) b.append("Cuenta o tarjeta: <b>").append(CorreoPlantilla.esc(c.getTransferenciaCuenta())).append("</b><br>");
+        if (c.getTransferenciaInstrucciones() != null) b.append(CorreoPlantilla.esc(c.getTransferenciaInstrucciones())).append("<br>");
+        return b.toString();
     }
 
     // ---------------------------------------------------------------- admin
@@ -207,10 +232,16 @@ public class ApartadoPlanService {
         apartado.setAnticipoValidadoPor(quien);
         apartado.setAnticipoValidadoEn(LocalDateTime.now());
         apartado = apartadoPlanRepository.save(apartado);
-        mailService.send(MailService.Remitente.de(apartado.getCentro()), apartado.getClienteEmail(),
-                "Recibimos tu anticipo del apartado #" + apartado.getId(),
-                "Ya validamos tu transferencia de $" + apartado.getMontoAnticipo() + " por el plan \"" + apartado.getPlanNombreSnapshot()
-                        + "\".\nPreséntate para completar tu inscripción y muestra tu comprobante.");
+        String textoValidado = "Ya validamos tu transferencia de $" + apartado.getMontoAnticipo() + " por el plan \""
+                + apartado.getPlanNombreSnapshot() + "\".\nPreséntate para completar tu inscripción y muestra tu comprobante.";
+        CorreoPlantilla.Marca marcaVal = CorreoPlantilla.Marca.de(apartado.getCentro(), frontendUrl);
+        String htmlValidado = CorreoPlantilla.documento(marcaVal, "Recibimos tu anticipo",
+                "Validamos tu transferencia del apartado #" + apartado.getId(),
+                CorreoPlantilla.parrafo("Ya validamos tu transferencia de <b>$" + apartado.getMontoAnticipo() + "</b> por el plan <b>"
+                    + CorreoPlantilla.esc(apartado.getPlanNombreSnapshot()) + "</b>.")
+                + CorreoPlantilla.parrafo("Preséntate para completar tu inscripción y muestra tu comprobante."));
+        mailService.enviarHtml(MailService.Remitente.de(apartado.getCentro()), apartado.getClienteEmail(),
+                "Recibimos tu anticipo del apartado #" + apartado.getId(), textoValidado, htmlValidado);
         return toDto(apartado);
     }
 
@@ -234,11 +265,19 @@ public class ApartadoPlanService {
         apartado.setMotivoCancelacion(request.motivo());
         apartado = apartadoPlanRepository.save(apartado);
 
-        mailService.send(MailService.Remitente.de(apartado.getCentro()), apartado.getClienteEmail(), "Tu apartado de plan #" + apartado.getId() + " fue cancelado",
-                "Tu reserva del plan \"" + apartado.getPlanNombreSnapshot() + "\" fue cancelada."
-                        + (request.motivo() != null ? ("\nMotivo: " + request.motivo()) : "")
-                        + (apartado.anticipoCobrado() ? "\nTu anticipo de $" + apartado.getMontoAnticipo() + " te sera reembolsado por el centro."
-                            : "\nSi ya transferiste tu anticipo, comunícate con el centro."));
+        String colaCancel = apartado.anticipoCobrado()
+                ? "Tu anticipo de $" + apartado.getMontoAnticipo() + " te sera reembolsado por el centro."
+                : "Si ya transferiste tu anticipo, comunícate con el centro.";
+        String textoCancel = "Tu reserva del plan \"" + apartado.getPlanNombreSnapshot() + "\" fue cancelada."
+                + (request.motivo() != null ? ("\nMotivo: " + request.motivo()) : "") + "\n" + colaCancel;
+        CorreoPlantilla.Marca marcaCancel = CorreoPlantilla.Marca.de(apartado.getCentro(), frontendUrl);
+        String htmlCancel = CorreoPlantilla.documento(marcaCancel, "Tu apartado fue cancelado",
+                "Tu apartado de plan #" + apartado.getId() + " fue cancelado",
+                CorreoPlantilla.parrafo("Tu reserva del plan <b>" + CorreoPlantilla.esc(apartado.getPlanNombreSnapshot()) + "</b> fue cancelada.")
+                + (request.motivo() != null ? CorreoPlantilla.parrafo("Motivo: " + CorreoPlantilla.esc(request.motivo())) : "")
+                + CorreoPlantilla.parrafo(CorreoPlantilla.esc(colaCancel)));
+        mailService.enviarHtml(MailService.Remitente.de(apartado.getCentro()), apartado.getClienteEmail(),
+                "Tu apartado de plan #" + apartado.getId() + " fue cancelado", textoCancel, htmlCancel);
         return toDto(apartado);
     }
 

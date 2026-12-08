@@ -35,11 +35,14 @@ public class ApartadoService {
     private final TenantScope tenantScope;
     private final NotificacionService notificacionService;
     private final BloqueoFilas bloqueoFilas;
+    private final String frontendUrl;
 
     public ApartadoService(ApartadoRepository apartadoRepository, ArticuloInventarioRepository articuloRepository,
                             MovimientoInventarioRepository movimientoInventarioRepository, CentroRepository centroRepository,
                             UsuarioRepository usuarioRepository, VentaService ventaService, MailService mailService,
-                            TenantScope tenantScope, NotificacionService notificacionService, BloqueoFilas bloqueoFilas) {
+                            TenantScope tenantScope, NotificacionService notificacionService, BloqueoFilas bloqueoFilas,
+                            @org.springframework.beans.factory.annotation.Value("${app.frontend.url}") String frontendUrl) {
+        this.frontendUrl = frontendUrl == null ? "" : frontendUrl.replaceAll("/+$", "");
         this.bloqueoFilas = bloqueoFilas;
         this.notificacionService = notificacionService;
         this.apartadoRepository = apartadoRepository;
@@ -250,9 +253,17 @@ public class ApartadoService {
                             + ". Vigente hasta " + apartado.getExpiraEn() + ".");
         }
         if (apartado.getClienteEmail() != null && !apartado.getClienteEmail().isBlank()) {
-            mailService.send(MailService.Remitente.de(apartado.getCentro()), apartado.getClienteEmail(), "Tu apartado #" + apartado.getId() + " fue confirmado",
-                    "Tu reserva quedo confirmada. Tienes hasta " + apartado.getExpiraEn()
-                            + " para recogerla y pagarla en la tienda.\n\n" + detalleItems(apartado));
+            String textoConf = "Tu reserva quedo confirmada. Tienes hasta " + apartado.getExpiraEn()
+                    + " para recogerla y pagarla en la tienda.\n\n" + detalleItems(apartado);
+            CorreoPlantilla.Marca marcaConf = CorreoPlantilla.Marca.de(apartado.getCentro(), frontendUrl);
+            String htmlConf = CorreoPlantilla.documento(marcaConf, "Tu apartado fue confirmado",
+                    "Tu apartado #" + apartado.getId() + " quedó confirmado",
+                    CorreoPlantilla.parrafo("Tu reserva quedó confirmada. Tienes hasta <b>"
+                        + CorreoPlantilla.esc(String.valueOf(apartado.getExpiraEn())) + "</b> para recogerla y pagarla en la tienda.")
+                    + CorreoPlantilla.cajaDato(marcaConf, "Tu apartado",
+                        CorreoPlantilla.esc(detalleItems(apartado)).replace("\n", "<br>")));
+            mailService.enviarHtml(MailService.Remitente.de(apartado.getCentro()), apartado.getClienteEmail(),
+                    "Tu apartado #" + apartado.getId() + " fue confirmado", textoConf, htmlConf);
         }
         return toDto(apartado, false);
     }
@@ -314,8 +325,13 @@ public class ApartadoService {
         }
         // El cliente que cancela el mismo no necesita un correo avisandole lo que acaba de hacer.
         if (!porCliente && apartado.getClienteEmail() != null && !apartado.getClienteEmail().isBlank()) {
-            mailService.send(MailService.Remitente.de(apartado.getCentro()), apartado.getClienteEmail(), "Tu apartado #" + apartado.getId() + " fue cancelado",
-                    "Tu reserva fue cancelada." + lineaMotivo);
+            String textoCan = "Tu reserva fue cancelada." + lineaMotivo;
+            CorreoPlantilla.Marca marcaCan = CorreoPlantilla.Marca.de(apartado.getCentro(), frontendUrl);
+            String htmlCan = CorreoPlantilla.documento(marcaCan, "Tu apartado fue cancelado",
+                    "Tu apartado #" + apartado.getId() + " fue cancelado",
+                    CorreoPlantilla.parrafo(CorreoPlantilla.esc(textoCan).replace("\n", "<br>")));
+            mailService.enviarHtml(MailService.Remitente.de(apartado.getCentro()), apartado.getClienteEmail(),
+                    "Tu apartado #" + apartado.getId() + " fue cancelado", textoCan, htmlCan);
         }
         if (porCliente) {
             notificacionService.notificarApartadoCanceladoPorCliente(apartado, sucursalUnica(apartado));
@@ -470,8 +486,13 @@ public class ApartadoService {
                         "El apartado de " + apartado.getClienteNombre() + " vencio sin que lo recogieran. El stock ya se restituyo.");
             }
             if (apartado.getClienteEmail() != null && !apartado.getClienteEmail().isBlank()) {
-                mailService.send(MailService.Remitente.de(apartado.getCentro()), apartado.getClienteEmail(), "Tu apartado #" + apartado.getId() + " vencio",
-                        "El tiempo para recoger tu apartado ya paso, asi que se libero. Si aun lo quieres, puedes solicitarlo de nuevo.");
+                String textoVen = "El tiempo para recoger tu apartado ya paso, asi que se libero. Si aun lo quieres, puedes solicitarlo de nuevo.";
+                CorreoPlantilla.Marca marcaVen = CorreoPlantilla.Marca.de(apartado.getCentro(), frontendUrl);
+                String htmlVen = CorreoPlantilla.documento(marcaVen, "Tu apartado venció",
+                        "Tu apartado #" + apartado.getId() + " venció",
+                        CorreoPlantilla.parrafo(CorreoPlantilla.esc(textoVen)));
+                mailService.enviarHtml(MailService.Remitente.de(apartado.getCentro()), apartado.getClienteEmail(),
+                        "Tu apartado #" + apartado.getId() + " venció", textoVen, htmlVen);
             }
         }
     }

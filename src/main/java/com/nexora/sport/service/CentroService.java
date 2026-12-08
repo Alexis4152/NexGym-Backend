@@ -77,6 +77,8 @@ public class CentroService {
     public CentroDto crear(CentroRequest request) {
         Centro centro = new Centro();
         aplicar(centro, request);
+        // crear() esta restringido a SUPER_ADMIN en el controller, asi que aqui se aplica directo.
+        centro.setHoraCierreAutomaticoCorte(request.horaCierreAutomaticoCorte());
         centro = centroRepository.save(centro);
         rolService.seedRolesPorDefecto(centro);
         cajaService.seedCategoriasPorDefecto(centro);
@@ -97,6 +99,7 @@ public class CentroService {
                 request.montoMaximoDescuentoApartado(), request.porcentajeMaximoDescuentoApartado());
         validarCambioDeCreditos(actor, centro, request);
         aplicarPagosEnLinea(actor, centro, request);
+        aplicarHoraCierreAutomatico(actor, centro, request);
         aplicar(centro, request);
         centro = centroRepository.save(centro);
         sucursalService.heredarDomicilioDelCentro(centro);
@@ -136,7 +139,8 @@ public class CentroService {
         if (request.notificacionesInternoActivo() != null) centro.setNotificacionesInternoActivo(request.notificacionesInternoActivo());
         if (request.notificacionesDiasAntesVencimiento() != null) centro.setNotificacionesDiasAntesVencimiento(request.notificacionesDiasAntesVencimiento());
         if (request.notificacionesHorasAntesClase() != null) centro.setNotificacionesHorasAntesClase(request.notificacionesHorasAntesClase());
-        centro.setHoraCierreAutomaticoCorte(request.horaCierreAutomaticoCorte());
+        // La hora de cierre automatico del corte NO se aplica aqui: solo el SUPER_ADMIN puede
+        // cambiarla (ver aplicarHoraCierreAutomatico, llamado desde actualizar/crear).
         if (request.conteoCiego() != null) centro.setConteoCiego(request.conteoCiego());
         if (request.creditosActivo() != null) {
             java.math.BigDecimal interesDeuda = positivo(request.creditoInteresDeuda());
@@ -166,6 +170,16 @@ public class CentroService {
             throw new FieldConflictException("slugPublico", "Ese enlace publico ya esta en uso");
         }
         centro.setSlugPublico(slug);
+    }
+
+    /** La hora de cierre automatico del corte solo la configura el SUPER_ADMIN; cualquier otro
+     * (aunque tenga la seccion CENTROS) puede guardar el resto del centro mientras no la cambie. */
+    private void aplicarHoraCierreAutomatico(Usuario actor, Centro centro, CentroRequest request) {
+        if (java.util.Objects.equals(centro.getHoraCierreAutomaticoCorte(), request.horaCierreAutomaticoCorte())) return;
+        if (!tenantScope.isSuperAdmin(actor)) {
+            throw new IllegalStateException("Solo el super administrador puede configurar el cierre automatico del corte");
+        }
+        centro.setHoraCierreAutomaticoCorte(request.horaCierreAutomaticoCorte());
     }
 
     /** Tarjeta: solo SUPER_ADMIN. Cuenta para transferencias: solo el Dueño (es a donde llega el dinero). */

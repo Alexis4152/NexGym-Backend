@@ -60,6 +60,14 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(new ApiResponse<>(false, ex.getMessage(), data));
     }
 
+    /** Cuenta desactivada en caliente (p. ej. en el refresh): 403 con data.code=CUENTA_DESACTIVADA,
+     *  la misma senal que emite JwtAuthFilter, para que el frontend muestre el aviso y mande al login. */
+    @ExceptionHandler(CuentaDesactivadaException.class)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> handleCuentaDesactivada(CuentaDesactivadaException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(new ApiResponse<>(false, ex.getMessage(), Map.of("code", "CUENTA_DESACTIVADA")));
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleNotFound(ResourceNotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.error(ex.getMessage()));

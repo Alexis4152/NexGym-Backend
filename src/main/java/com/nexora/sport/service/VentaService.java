@@ -34,6 +34,7 @@ public class VentaService {
     private final BloqueoFilas bloqueoFilas;
     private final CancelacionEnCaja cancelacionEnCaja;
     private final CreditoService creditoService;
+    private final String frontendUrl;
 
     public VentaService(VentaRepository ventaRepository, CorteCajaRepository corteRepository,
                          ArticuloInventarioRepository articuloRepository, MovimientoInventarioRepository movimientoInventarioRepository,
@@ -41,7 +42,9 @@ public class VentaService {
                          TicketPdfService ticketPdfService, EscPosTicketService escPosTicketService,
                          InventarioService inventarioService, UsuarioRepository usuarioRepository,
                          SucursalRepository sucursalRepository, TenantScope tenantScope, BloqueoFilas bloqueoFilas,
-                         CancelacionEnCaja cancelacionEnCaja, CreditoService creditoService) {
+                         CancelacionEnCaja cancelacionEnCaja, CreditoService creditoService,
+                         @org.springframework.beans.factory.annotation.Value("${app.frontend.url}") String frontendUrl) {
+        this.frontendUrl = frontendUrl == null ? "" : frontendUrl.replaceAll("/+$", "");
         this.creditoService = creditoService;
         this.bloqueoFilas = bloqueoFilas;
         this.cancelacionEnCaja = cancelacionEnCaja;
@@ -58,6 +61,22 @@ public class VentaService {
         this.usuarioRepository = usuarioRepository;
         this.sucursalRepository = sucursalRepository;
         this.tenantScope = tenantScope;
+    }
+
+    /** Manda el ticket de la venta en PDF al correo del cliente, con el diseño de marca del centro.
+     * Best effort (@Async en MailService): no debe tumbar la venta. */
+    private void enviarTicketPorCorreo(Venta venta) {
+        byte[] pdf = ticketPdfService.generar(venta);
+        CorreoPlantilla.Marca marca = CorreoPlantilla.Marca.de(venta.getCentro(), frontendUrl);
+        String html = CorreoPlantilla.documento(marca, "Tu ticket de compra",
+                "Gracias por tu compra #" + venta.getId(),
+                CorreoPlantilla.parrafo("¡Gracias por tu compra!")
+                + CorreoPlantilla.cajaDato(marca, "Folio de compra",
+                    "<span style=\"font-size:16px;font-weight:700;color:#0f172a;\">#" + venta.getId() + "</span>")
+                + CorreoPlantilla.parrafo("Adjuntamos tu ticket en PDF."));
+        mailService.enviarConAdjuntoHtml(MailService.Remitente.de(venta.getCentro()), venta.getClienteEmail(),
+                "Tu ticket de compra #" + venta.getId(),
+                "Gracias por tu compra. Adjuntamos tu ticket en PDF.", html, "ticket-" + venta.getId() + ".pdf", pdf);
     }
 
     /** Sucursal a grabar en la venta (seccion 36 del encargo): la activa del actor si tiene
@@ -294,9 +313,7 @@ public class VentaService {
 
         if ((venta.getTipoTicket() == TipoTicket.DIGITAL || venta.getTipoTicket() == TipoTicket.AMBOS)
                 && venta.getClienteEmail() != null && !venta.getClienteEmail().isBlank()) {
-            byte[] pdf = ticketPdfService.generar(venta);
-            mailService.enviarConAdjunto(MailService.Remitente.de(venta.getCentro()), venta.getClienteEmail(), "Tu ticket de compra #" + venta.getId(),
-                    "Gracias por tu compra. Adjuntamos tu ticket en PDF.", "ticket-" + venta.getId() + ".pdf", pdf);
+            enviarTicketPorCorreo(venta);
         }
 
         return toDto(venta);
@@ -410,9 +427,7 @@ public class VentaService {
 
         if ((venta.getTipoTicket() == TipoTicket.DIGITAL || venta.getTipoTicket() == TipoTicket.AMBOS)
                 && venta.getClienteEmail() != null && !venta.getClienteEmail().isBlank()) {
-            byte[] pdf = ticketPdfService.generar(venta);
-            mailService.enviarConAdjunto(MailService.Remitente.de(venta.getCentro()), venta.getClienteEmail(), "Tu ticket de compra #" + venta.getId(),
-                    "Gracias por tu compra. Adjuntamos tu ticket en PDF.", "ticket-" + venta.getId() + ".pdf", pdf);
+            enviarTicketPorCorreo(venta);
         }
 
         return toDto(venta);

@@ -42,13 +42,16 @@ public class AlumnoService {
     private final NotificacionService notificacionService;
     private final AlcanceInstructorService alcanceInstructor;
     private final EnlaceMisClases enlaceMisClases;
+    private final String frontendUrl;
 
     public AlumnoService(AlumnoRepository alumnoRepository, DisciplinaRepository disciplinaRepository,
                           CentroRepository centroRepository, SucursalRepository sucursalRepository,
                           TenantScope tenantScope, FileStorageService fileStorageService,
                           ApartadoPdfService apartadoPdfService, MailService mailService,
                           NotificacionService notificacionService, AlcanceInstructorService alcanceInstructor,
-                          EnlaceMisClases enlaceMisClases) {
+                          EnlaceMisClases enlaceMisClases,
+                          @org.springframework.beans.factory.annotation.Value("${app.frontend.url}") String frontendUrl) {
+        this.frontendUrl = frontendUrl == null ? "" : frontendUrl.replaceAll("/+$", "");
         this.enlaceMisClases = enlaceMisClases;
         this.notificacionService = notificacionService;
         this.alcanceInstructor = alcanceInstructor;
@@ -78,7 +81,7 @@ public class AlumnoService {
         }
         var page = (q == null || q.isBlank())
                 ? alumnoRepository.findByCentroIdAndDeletedAtIsNull(centroId, pageable)
-                : alumnoRepository.findByCentroIdAndDeletedAtIsNullAndNombreContainingIgnoreCase(centroId, q, pageable);
+                : alumnoRepository.buscarNombreOTelefono(centroId, q, q.replaceAll("\\D", ""), pageable);
         return PageResponse.of(page, this::toDto);
     }
 
@@ -137,15 +140,28 @@ public class AlumnoService {
         // folletos de apartados, para no duplicar el boilerplate de ZXing.
         byte[] qrPng = apartadoPdfService.generarQr(alumno.getCodigoQr());
         String nombreCentro = alumno.getCentro().getNombre();
+        String misClases = enlaceMisClases.de(alumno);
         String cuerpo = "Hola " + alumno.getNombre() + ",\n\n" +
                 "Este es tu codigo QR personal de " + nombreCentro + ". Muestralo en recepcion (o pasalo por el " +
                 "lector) para registrar tu asistencia y agilizar tus compras y clases.\n\n" +
                 "Guardalo en tu telefono o imprimelo -- es unico e intransferible." +
-                (enlaceMisClases.de(alumno) != null
-                        ? "\n\nEn este enlace ves tus clases y puedes avisar si no vas a ir, para liberar tu lugar:\n" + enlaceMisClases.de(alumno)
+                (misClases != null
+                        ? "\n\nEn este enlace ves tus clases y puedes avisar si no vas a ir, para liberar tu lugar:\n" + misClases
                         : "");
-        mailService.enviarConAdjunto(MailService.Remitente.de(alumno.getCentro()), alumno.getEmail(), "Tu codigo QR de acceso — " + nombreCentro,
-                cuerpo, "codigo-qr.png", qrPng);
+        CorreoPlantilla.Marca marca = CorreoPlantilla.Marca.de(alumno.getCentro(), frontendUrl);
+        String html = CorreoPlantilla.documento(marca, "Tu código QR de acceso",
+                "Tu código QR personal de " + nombreCentro + ": muéstralo en recepción.",
+                CorreoPlantilla.parrafo("Hola <b>" + CorreoPlantilla.esc(alumno.getNombre()) + "</b>,")
+                + CorreoPlantilla.parrafo("Este es tu código QR personal de <b>" + CorreoPlantilla.esc(nombreCentro) + "</b>. "
+                    + "Muéstralo en recepción (o pásalo por el lector) para registrar tu asistencia y agilizar tus compras y clases. "
+                    + "Lo adjuntamos a este correo como imagen.")
+                + CorreoPlantilla.aviso("Guárdalo en tu teléfono o imprímelo: es único e intransferible.")
+                + (misClases != null
+                    ? CorreoPlantilla.parrafo("Aquí ves tus clases y puedes avisar si no vas a ir, para liberar tu lugar:")
+                      + CorreoPlantilla.boton(marca, "Ver mis clases", misClases)
+                    : ""));
+        mailService.enviarConAdjuntoHtml(MailService.Remitente.de(alumno.getCentro()), alumno.getEmail(),
+                "Tu código QR de acceso — " + nombreCentro, cuerpo, html, "codigo-qr.png", qrPng);
     }
 
     /** Resuelve un alumno por su QR (ver Alumno#codigoQr) para Asistencia/POS/formularios

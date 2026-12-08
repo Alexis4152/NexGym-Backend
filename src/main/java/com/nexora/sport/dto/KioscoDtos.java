@@ -92,6 +92,9 @@ public final class KioscoDtos {
      * Lo que muestra la pantalla.
      *
      * @param tipo        ENTRADA, ENTRADA_FUERA_HORARIO, YA_REGISTRADO, RECHAZADO o ELEGIR.
+     * @param nivel       color/semantica para el alumno: EXITO (verde), ADVERTENCIA (amarillo),
+     *                    ERROR (rojo) o ELEGIR (neutro). Lo usa la pantalla para pintarse; es
+     *                    independiente de {@code tipo} (un RECHAZADO puede ser aviso o error).
      * @param titulo      texto grande ("¡Hola, Ana!", "Clase llena").
      * @param mensaje     segunda linea ("Te damos la bienvenida a Box · 7:00").
      * @param indicacion  instruccion extra, p. ej. "Pasa a recepción para…" (puede ser null).
@@ -99,6 +102,7 @@ public final class KioscoDtos {
      */
     public record ResultadoDto(
             String tipo,
+            String nivel,
             String titulo,
             String mensaje,
             String indicacion,

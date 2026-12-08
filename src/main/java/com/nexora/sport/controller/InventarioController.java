@@ -7,11 +7,15 @@ import com.nexora.sport.service.InventarioService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 
 @RestController
@@ -48,6 +52,23 @@ public class InventarioController {
                                                                      @RequestParam(defaultValue = "0") int page,
                                                                      @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(inventarioService.listar(actor, q, categoriaId, soloStockBajo, sucursalId, PageRequest.of(page, size, Sort.by("nombre", "id"))));
+    }
+
+    @GetMapping("/movimientos")
+    public ApiResponse<PageResponse<MovimientoInventarioDto>> listarMovimientos(
+            @AuthenticationPrincipal Usuario actor,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String tipo,
+            @RequestParam(required = false) Long usuarioId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
+            @RequestParam(required = false) Long sucursalId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        LocalDateTime desdeDt = desde != null ? desde.atStartOfDay() : null;
+        LocalDateTime hastaDt = hasta != null ? hasta.atTime(LocalTime.MAX) : null;
+        return ApiResponse.ok(inventarioService.listarMovimientos(actor, q, tipo, usuarioId, desdeDt, hastaDt,
+                sucursalId, PageRequest.of(page, size)));
     }
 
     @GetMapping("/articulos/stock-bajo")
