@@ -129,7 +129,7 @@ public class CorteCajaController {
     @PostMapping("/{id}/movimientos")
     public ApiResponse<MovimientoEfectivoDto> registrarMovimiento(@AuthenticationPrincipal Usuario actor, @PathVariable Long id,
                                                                    @Valid @RequestBody MovimientoEfectivoRequest request) {
-        return ApiResponse.ok("Movimiento registrado", movimientoService.toDto(movimientoService.registrarEnCorte(id, request, actor)));
+        return ApiResponse.ok("Movimiento registrado", movimientoService.registrarEnCorteDto(id, request, actor));
     }
 
     /** Sube un comprobante (ticket de gasto, evidencia de conteo) y devuelve su ruta para el movimiento. */

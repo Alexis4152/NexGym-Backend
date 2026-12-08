@@ -95,7 +95,7 @@ public class CajaRegistradoraController {
     public ApiResponse<MovimientoEfectivoDto> movimientoConCajaCerrada(@AuthenticationPrincipal Usuario actor, @PathVariable Long id,
                                                                        @Valid @RequestBody MovimientoEfectivoRequest request) {
         return ApiResponse.ok("Movimiento registrado",
-                movimientoService.toDto(movimientoService.registrarConCajaCerrada(id, request, actor)));
+                movimientoService.registrarConCajaCerradaDto(id, request, actor));
     }
 
     /** Personal del centro, para "quien retiro el dinero" / "quien reporto el conteo". */

@@ -416,6 +416,20 @@ public class MovimientoEfectivoService {
         return s.length() > max ? s.substring(0, max) : s;
     }
 
+    /** Registra el movimiento y lo mapea a DTO DENTRO de la misma transaccion. Con
+     * spring.jpa.open-in-view=false, si el controlador llamara a toDto() despues de que
+     * el metodo @Transactional retorna, los proxies lazy (registradoPor/persona creados con
+     * getReferenceById) ya no tendrian sesion y reventarian con LazyInitializationException. */
+    @Transactional
+    public MovimientoEfectivoDto registrarEnCorteDto(Long corteId, MovimientoEfectivoRequest req, Usuario actor) {
+        return toDto(registrarEnCorte(corteId, req, actor));
+    }
+
+    @Transactional
+    public MovimientoEfectivoDto registrarConCajaCerradaDto(Long cajaId, MovimientoEfectivoRequest req, Usuario actor) {
+        return toDto(registrarConCajaCerrada(cajaId, req, actor));
+    }
+
     public MovimientoEfectivoDto toDto(MovimientoEfectivo m) {
         return new MovimientoEfectivoDto(
                 m.getId(), m.getTipo().name(), m.getTipo().isSalida(), m.getMonto(), m.getConcepto(),
