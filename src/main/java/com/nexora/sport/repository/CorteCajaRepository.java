@@ -16,6 +16,7 @@ import java.util.Optional;
 
 public interface CorteCajaRepository extends JpaRepository<CorteCaja, Long> {
     Optional<CorteCaja> findFirstByUsuarioIdAndEstado(Long usuarioId, EstadoCorteCaja estado);
+    Optional<CorteCaja> findFirstByUsuarioIdAndEstadoAndCentroId(Long usuarioId, EstadoCorteCaja estado, Long centroId);
     Optional<CorteCaja> findFirstByCajaRegistradoraIdAndEstado(Long cajaId, EstadoCorteCaja estado);
     boolean existsByUsuarioIdAndAbiertoEnBetween(Long usuarioId, LocalDateTime desde, LocalDateTime hasta);
     Page<CorteCaja> findByCentroId(Long centroId, Pageable pageable);

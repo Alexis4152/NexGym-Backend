@@ -8,6 +8,7 @@ import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -35,10 +36,18 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             if (jwtTokenProvider.isValid(token)) {
                 String email = jwtTokenProvider.getEmailFromToken(token);
                 if (SecurityContextHolder.getContext().getAuthentication() == null) {
-                    UserDetails user = userDetailsService.loadUserByUsername(email);
-                    var auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
-                    auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                    SecurityContextHolder.getContext().setAuthentication(auth);
+                    try {
+                        UserDetails user = userDetailsService.loadUserByUsername(email);
+                        var auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
+                        auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                        SecurityContextHolder.getContext().setAuthentication(auth);
+                    } catch (UsernameNotFoundException ex) {
+                        // Token bien firmado y vigente, pero su usuario ya no existe (borrado, email
+                        // cambiado, o BD reseed con un token viejo en el navegador). Se deja la peticion
+                        // SIN autenticar: el endpoint protegido responde 401 limpio (el frontend refresca
+                        // o cierra sesion) en vez de un 500 con stacktrace por cada peticion.
+                        logger.debug("Token valido de un usuario inexistente: " + ex.getMessage());
+                    }
                 }
             }
         }

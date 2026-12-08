@@ -83,7 +83,11 @@ public class CorteCajaService {
 
     @Transactional(readOnly = true)
     public CorteCajaDto abierto(Usuario actor) {
-        return corteRepository.findFirstByUsuarioIdAndEstado(actor.getId(), EstadoCorteCaja.ABIERTO)
+        // Scope al centro activo: un SUPER_ADMIN/Supervisor multi-centro puede tener su corte abierto
+        // en OTRO centro distinto al que esta viendo. Si lo devolvieramos sin filtrar, el resumen y los
+        // movimientos (que validan el centro activo en buscarEnAlcance) responderian 404 "Corte de caja
+        // no encontrado" al cargar "Mi caja". Solo cuenta como "tu caja" el corte del centro que ves.
+        return corteRepository.findFirstByUsuarioIdAndEstadoAndCentroId(actor.getId(), EstadoCorteCaja.ABIERTO, tenantScope.scopeId(actor))
                 .map(this::toDto).orElse(null);
     }
 
