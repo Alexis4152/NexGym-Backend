@@ -1,6 +1,7 @@
 package com.nexora.sport.service;
 
 import com.nexora.sport.model.*;
+import com.nexora.sport.repository.ApartadoPlanRepository;
 import com.nexora.sport.repository.MovimientoEfectivoRepository;
 import com.nexora.sport.repository.PagoMembresiaRepository;
 import com.nexora.sport.repository.VentaRepository;
@@ -38,12 +39,14 @@ public class ReporteCajaExcelService {
     private final VentaRepository ventaRepository;
     private final MovimientoEfectivoRepository movimientoRepository;
     private final PagoMembresiaRepository pagoMembresiaRepository;
+    private final ApartadoPlanRepository apartadoPlanRepository;
 
     public ReporteCajaExcelService(VentaRepository ventaRepository, MovimientoEfectivoRepository movimientoRepository,
-                                   PagoMembresiaRepository pagoMembresiaRepository) {
+                                   PagoMembresiaRepository pagoMembresiaRepository, ApartadoPlanRepository apartadoPlanRepository) {
         this.ventaRepository = ventaRepository;
         this.movimientoRepository = movimientoRepository;
         this.pagoMembresiaRepository = pagoMembresiaRepository;
+        this.apartadoPlanRepository = apartadoPlanRepository;
     }
 
     public byte[] generar(String centroNombre, List<CorteCaja> cortes) {
@@ -60,6 +63,11 @@ public class ReporteCajaExcelService {
             }
             ventas(wb.createSheet("Ventas"), e, ventasPorCorte);
             productos(wb.createSheet("Productos"), e, ventasPorCorte);
+
+            // Informativo (no entra al corte): anticipos de apartado de plan pagados por transferencia
+            // en el dia del reporte, validados o no. Van en su propia hoja para no mezclarlos con el efectivo.
+            List<ApartadoPlan> anticipos = anticiposTransferencia(cortes);
+            if (!anticipos.isEmpty()) anticiposSheet(wb.createSheet("Anticipos (transf.)"), e, anticipos);
 
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             wb.write(out);
@@ -85,6 +93,7 @@ public class ReporteCajaExcelService {
                 {"Devoluciones", "Efectivo", "Efectivo devuelto en el turno al cancelar ventas o pagos de turnos ya cerrados. Sale de la caja."},
                 {"Devoluciones", "Tarjeta / Transferencia", "Ventas o pagos con tarjeta o transferencia de turnos ya cerrados que se cancelaron en el turno. No sale de la caja, así que no cambia el Efectivo esperado."},
                 {"Devoluciones", "Total devoluciones", "Suma de los métodos."},
+                {"Cancelaciones", "Ventas canceladas (núm.) / Monto cancelado", "Ventas del turno que se cancelaron, con su número y su importe. No cuentan como ventas ni mueven el efectivo; se registran aparte."},
                 {"Utilidad", "Gastos", "Efectivo que se pagó de la caja en gastos, incluidos los registrados antes de abrir el turno."},
                 {"Utilidad", "Utilidad total", "Total ventas + Total membresías − Total devoluciones − Gastos."},
                 {"Utilidad", "Utilidad en efectivo", "Ventas en efectivo + Membresías en efectivo + Abonos de crédito en efectivo − Devoluciones en efectivo − Gastos. No incluye tarjeta, transferencia, otro ni crédito."},
@@ -193,6 +202,26 @@ public class ReporteCajaExcelService {
         r = linea(sheet, r, e, false, "Transferencia", cortes, devTransferencia);
         if (hayOtro) r = linea(sheet, r, e, false, "Otro", cortes, devOtro);
         r = linea(sheet, r, e, true, "Total devoluciones", cortes, devoluciones) + 1;
+
+        // Cancelaciones del turno: no cuentan como ventas ni mueven el efectivo, pero se registran
+        // aparte para que el reporte del dia las deje a la vista.
+        if (cortes.stream().anyMatch(c -> c.getCanceladas() > 0)) {
+            r = seccion(sheet, r, e, "CANCELACIONES", totalCol);
+            Row cuenta = sheet.createRow(r++);
+            celda(cuenta, 0, "Ventas canceladas (núm.)", e.texto);
+            int totalCanceladas = 0;
+            for (int i = 0; i < cortes.size(); i++) {
+                int n = cortes.get(i).getCanceladas();
+                totalCanceladas += n;
+                Cell cell = cuenta.createCell(i + 1);
+                cell.setCellValue(n);
+                cell.setCellStyle(e.texto);
+            }
+            Cell totalCanceladasCell = cuenta.createCell(totalCol);
+            totalCanceladasCell.setCellValue(totalCanceladas);
+            totalCanceladasCell.setCellStyle(e.negrita);
+            r = linea(sheet, r, e, true, "Monto cancelado", cortes, CorteCaja::getTotalCancelado) + 1;
+        }
 
         r = seccion(sheet, r, e, "UTILIDAD", totalCol);
         r = linea(sheet, r, e, false, "Gastos", cortes, gastos);
@@ -404,6 +433,38 @@ public class ReporteCajaExcelService {
         dinero(fila, 6, e, descuento);
         dinero(fila, 7, e, total);
         autoajustar(sheet, 8);
+    }
+
+    /** Anticipos por transferencia del dia del reporte (por la fecha de solicitud del apartado). */
+    private List<ApartadoPlan> anticiposTransferencia(List<CorteCaja> cortes) {
+        Long centroId = cortes.get(0).getCentro().getId();
+        LocalDate d0 = cortes.get(0).getAbiertoEn().toLocalDate();
+        LocalDateTime cerradoUlt = cortes.get(cortes.size() - 1).getCerradoEn();
+        LocalDate d1 = cerradoUlt != null ? cerradoUlt.toLocalDate() : LocalDate.now();
+        return apartadoPlanRepository.anticiposTransferenciaEntre(centroId, d0.atStartOfDay(), d1.plusDays(1).atStartOfDay());
+    }
+
+    /** Hoja informativa: anticipos de apartado de plan por transferencia (no entran al corte). */
+    private void anticiposSheet(Sheet sheet, Estilos e, List<ApartadoPlan> anticipos) {
+        int r = 0;
+        celda(sheet.createRow(r++), 0, "ANTICIPOS DE APARTADO POR TRANSFERENCIA (informativo)", e.titulo);
+        celda(sheet.createRow(r++), 0, "No entran al corte ni al efectivo; se validan por separado. Incluye validados y pendientes.", e.texto);
+        r++;
+        encabezado(sheet, r++, e, "FECHA", "CLIENTE", "PLAN", "MONTO", "ESTADO");
+        BigDecimal total = BigDecimal.ZERO;
+        for (ApartadoPlan a : anticipos) {
+            Row row = sheet.createRow(r++);
+            row.createCell(0).setCellValue(a.getSolicitadoEn() != null ? a.getSolicitadoEn().format(FMT) : "—");
+            row.createCell(1).setCellValue(a.getClienteNombre() != null ? a.getClienteNombre() : "—");
+            row.createCell(2).setCellValue(a.getPlanNombreSnapshot() != null ? a.getPlanNombreSnapshot() : "—");
+            dinero(row, 3, e, a.getMontoAnticipo());
+            row.createCell(4).setCellValue(a.anticipoCobrado() ? "Validado" : "Pendiente de validar");
+            total = total.add(nz(a.getMontoAnticipo()));
+        }
+        Row totalRow = sheet.createRow(r);
+        celda(totalRow, 0, "TOTAL", e.negrita);
+        dinero(totalRow, 3, e.dineroNegrita, total);
+        autoajustar(sheet, 5);
     }
 
     private static String metodo(MetodoPago mp) {

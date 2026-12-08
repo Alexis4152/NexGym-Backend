@@ -28,6 +28,16 @@ public interface ApartadoPlanRepository extends JpaRepository<ApartadoPlan, Long
                                @Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta,
                                @Param("q") String q, Pageable pageable);
 
+    /** Anticipos de apartado de plan pagados por TRANSFERENCIA en un rango (para el reporte de fin
+     * de dia, como bloque informativo: no entran al corte). Incluye validados y pendientes. */
+    @Query("select a from ApartadoPlan a where a.centro.id = :centroId " +
+           "and a.metodoAnticipo = com.nexora.sport.model.MetodoPago.TRANSFERENCIA " +
+           "and a.solicitadoEn >= :desde and a.solicitadoEn < :hasta " +
+           "order by a.solicitadoEn asc")
+    java.util.List<ApartadoPlan> anticiposTransferenciaEntre(@Param("centroId") Long centroId,
+                                                             @Param("desde") LocalDateTime desde,
+                                                             @Param("hasta") LocalDateTime hasta);
+
     /** Para ARCO (resumen de Acceso): apartados de plan por correo o telefono del cliente. Vacio = no filtra por ese dato. */
     @Query("select a from ApartadoPlan a where (:email <> '' and lower(a.clienteEmail) = lower(:email)) " +
            "or (:telefono <> '' and a.clienteTelefono = :telefono) order by a.solicitadoEn desc")
