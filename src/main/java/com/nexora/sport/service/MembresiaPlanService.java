@@ -148,8 +148,24 @@ public class MembresiaPlanService {
         plan.setRequiereClase(Boolean.TRUE.equals(request.requiereClase()));
 
         Set<Disciplina> disciplinas = new HashSet<>();
-        if (!request.accesoCompleto() && request.disciplinaIds() != null) {
-            request.disciplinaIds().forEach(id -> disciplinas.add(disciplinaRepository.getReferenceById(id)));
+        if (!request.accesoCompleto()) {
+            // "Si o si" una disciplina cuando el plan NO es de acceso a todas.
+            if (request.disciplinaIds() == null || request.disciplinaIds().isEmpty()) {
+                throw new IllegalArgumentException("Selecciona al menos una disciplina (o marca 'acceso a todas las disciplinas').");
+            }
+            disciplinas.addAll(disciplinaRepository.findAllById(request.disciplinaIds()));
+            // Amarre por semantica de acceso: un plan POR CLASES (paquete de clases o pase) no puede
+            // incluir disciplinas de SOLO acceso libre, porque esas no tienen clases que consumir.
+            boolean planPorClases = tipo == TipoPlanMembresia.POR_CLASES || tipo == TipoPlanMembresia.PASE;
+            if (planPorClases) {
+                List<String> soloAccesoLibre = disciplinas.stream()
+                        .filter(d -> d.getModalidad() == com.nexora.sport.model.ModalidadDisciplina.ACCESO_LIBRE)
+                        .map(Disciplina::getNombre).sorted().toList();
+                if (!soloAccesoLibre.isEmpty()) {
+                    throw new IllegalArgumentException("Un plan por clases no puede incluir disciplinas de solo acceso libre ("
+                            + String.join(", ", soloAccesoLibre) + "). Usa un plan por periodo para esas disciplinas.");
+                }
+            }
         }
         plan.setDisciplinas(disciplinas);
 
