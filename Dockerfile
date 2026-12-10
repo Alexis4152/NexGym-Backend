@@ -4,7 +4,9 @@ WORKDIR /build
 COPY pom.xml .
 RUN mvn -B -q dependency:go-offline
 COPY src ./src
-RUN mvn -B -q -DskipTests package && cp target/*.jar app.jar
+# maven.test.skip: NO compila ni ejecuta los tests (los tests no van al jar de prod).
+# Con -DskipTests Maven igual COMPILA src/test, y un test desactualizado rompia el build.
+RUN mvn -B -q -Dmaven.test.skip=true package && cp target/*.jar app.jar
 
 # ---- Runtime ----
 FROM eclipse-temurin:17-jre

@@ -34,7 +34,7 @@ class ApartadoPlanTransferenciaTest {
         service = new ApartadoPlanService(repo, mock(MembresiaPlanRepository.class), mock(MembresiaRepository.class),
                 mock(CentroRepository.class), usuarios, alumnos, caja, mock(MailService.class), mock(AlumnoService.class),
                 membresias, mock(NotificacionService.class), scope, mock(ReglaMembresiasDelAlumno.class),
-                mock(FileStorageService.class), bloqueo);
+                mock(FileStorageService.class), bloqueo, "http://localhost:5174");
         Centro centro = new Centro();
         centro.setId(1L);
         apartado = new ApartadoPlan();

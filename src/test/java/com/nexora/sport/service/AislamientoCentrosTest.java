@@ -58,8 +58,10 @@ class AislamientoCentrosTest {
         when(bloqueo.bloquear(eq(Compra.class), eq(5L), anyString())).thenReturn(ajena);
         when(compraRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         CompraService service = new CompraService(compraRepository, mock(ProveedorRepository.class),
-                mock(ArticuloInventarioRepository.class), mock(MovimientoInventarioRepository.class),
-                mock(CategoriaMovimientoRepository.class), mock(MovimientoFinancieroRepository.class),
+                mock(ArticuloInventarioRepository.class), mock(SucursalRepository.class),
+                mock(MovimientoInventarioRepository.class), mock(CategoriaMovimientoRepository.class),
+                mock(MovimientoFinancieroRepository.class), mock(CorteCajaRepository.class),
+                mock(CajaRegistradoraRepository.class), mock(MovimientoEfectivoService.class),
                 mock(CentroRepository.class), tenantScope, bloqueo);
 
         assertThrows(ResourceNotFoundException.class, () -> service.marcarRealizada(5L, actor));

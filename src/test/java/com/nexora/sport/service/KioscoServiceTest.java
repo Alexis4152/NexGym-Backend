@@ -201,14 +201,14 @@ class KioscoServiceTest {
     void alumnoInactivoSeRechaza() {
         ana.setEstado(EstadoAlumno.INACTIVO);
         ResultadoDto r = escanear();
-        assertEquals("Tu cuenta no está activa", r.titulo());
+        assertEquals("Tu cuenta está inactiva", r.titulo());
         verify(asistenciaService, never()).opcionesDispositivo(any(), any());
     }
 
     @Test
     void codigoDesconocidoSeRechazaYAvisaARecepcion() {
         ResultadoDto r = service.escanear(TOKEN, new EscaneoRequest("no-existe", null, null, null));
-        assertEquals("No reconocemos este código", r.titulo());
+        assertEquals("No reconocimos tu código", r.titulo());
         EventoAcceso e = evento();
         assertNull(e.getAlumno());
         assertTrue(e.isRequiereAtencion());
@@ -219,7 +219,7 @@ class KioscoServiceTest {
         Centro otro = new Centro();
         otro.setId(9L);
         ana.setCentro(otro);
-        assertEquals("No reconocemos este código", escanear().titulo());
+        assertEquals("No reconocimos tu código", escanear().titulo());
     }
 
     @Test
