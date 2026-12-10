@@ -336,7 +336,7 @@ public class ApartadoPlanService {
             AlumnoDto creado = alumnoService.crear(actor, new AlumnoRequest(
                     n.nombre().trim(), n.fechaNacimiento(), blankToNull(n.telefono()), blankToNull(n.email()),
                     null, null, "Alta desde apartado en linea #" + apartado.getId(), null,
-                    disciplinasInteres, n.sucursalId(), n.menorDeEdad(), n.tutorNombre(), n.telefonoCompartido()));
+                    disciplinasInteres, n.sucursalId(), n.menorDeEdad(), n.tutorNombre(), null, n.telefonoCompartido()));
             alumno = alumnoRepository.findById(creado.id()).orElseThrow();
         }
 

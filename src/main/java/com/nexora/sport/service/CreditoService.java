@@ -89,7 +89,7 @@ public class CreditoService {
 
     private static AlumnoCreditoDto paraIdentificar(Alumno a) {
         return new AlumnoCreditoDto(a.getId(), a.getNombre(), a.getFotoUrl(), a.getTelefono(), a.getFechaNacimiento(),
-                a.isMenorDeEdad(), a.getTutorNombre());
+                a.isMenorDeEdad(), a.getTutorNombre(), a.getTutorFechaNacimiento());
     }
 
     /** Cuenta del alumno sin QR (POS), con sus intereses al dia. */
@@ -307,11 +307,37 @@ public class CreditoService {
             throw new IllegalStateException("No tienes permiso para decidir qué alumnos tienen crédito");
         }
         Alumno alumno = alumnoDelCentro(centro, alumnoId);
+        if (autorizado) exigirDatosParaCredito(alumno);
         alumno.setCreditoAutorizado(autorizado);
         alumno.setCreditoAutorizadoPor(actor.getId());
         alumno.setCreditoAutorizadoEn(LocalDateTime.now());
         alumnoRepository.save(alumno);
         return cuenta(centro, alumno);
+    }
+
+    /**
+     * Para dar credito el alumno debe tener los datos con que se valida su identificacion oficial
+     * (INE): correo, telefono, foto y fecha de nacimiento. Si es menor de edad, ademas el nombre y
+     * la fecha de nacimiento de su padre o tutor (cuyo telefono es el registrado). Es el respaldo
+     * del backend; el mostrador los completa antes (ver Alumnos.jsx).
+     */
+    private void exigirDatosParaCredito(Alumno alumno) {
+        java.util.List<String> faltan = new java.util.ArrayList<>();
+        if (enBlanco(alumno.getEmail())) faltan.add("correo");
+        if (enBlanco(alumno.getTelefono())) faltan.add("teléfono");
+        if (enBlanco(alumno.getFotoUrl())) faltan.add("foto");
+        if (alumno.getFechaNacimiento() == null) faltan.add("fecha de nacimiento");
+        if (alumno.isMenorDeEdad()) {
+            if (enBlanco(alumno.getTutorNombre())) faltan.add("nombre del padre o tutor");
+            if (alumno.getTutorFechaNacimiento() == null) faltan.add("fecha de nacimiento del padre o tutor");
+        }
+        if (!faltan.isEmpty()) {
+            throw new IllegalStateException("Para dar crédito primero completa sus datos: " + String.join(", ", faltan) + ".");
+        }
+    }
+
+    private static boolean enBlanco(String s) {
+        return s == null || s.isBlank();
     }
 
     /** Interes que se suma a la deuda por llevarse {@code aCredito} (0 si el centro no lo cobra). */

@@ -275,10 +275,9 @@ public class AsistenciaService {
                     .map(c -> c.getDisciplina().getId())
                     .collect(java.util.stream.Collectors.toSet());
             for (Disciplina d : disciplinaRepository.findByCentroIdAndActivoTrue(centroId)) {
-                if (!d.permiteAccesoLibre()) continue;
-                // En disciplinas mixtas, los planes "por clases" no dan acceso libre.
+                // El acceso libre lo decide el plan del alumno (no la disciplina): solo planes que lo dan.
                 List<Membresia> pagan = quienesPagan(usables, d, saldos, bloqueaAdeudo).stream()
-                        .filter(m -> !soloClases(m, d)).toList();
+                        .filter(m -> !soloClases(m)).toList();
                 if (pagan.isEmpty()) continue;
                 boolean ya = deHoy.stream().anyMatch(a -> a.getClase() == null && a.getDisciplina() != null
                         && a.getDisciplina().getId().equals(d.getId()));
@@ -287,8 +286,9 @@ public class AsistenciaService {
                 if (o.bloqueo() == null && disciplinasEnClaseAhora.contains(d.getId())) {
                     o = conBloqueo(o, "En este momento hay clase de " + d.getNombre() + ". El acceso libre es fuera del horario de clases.");
                 }
-                if (o.bloqueo() == null && !d.accesoLibreAbiertoA(ahora)) {
-                    o = conBloqueo(o, "El acceso libre a " + d.getNombre() + " es de " + d.horarioAccesoLibre());
+                // Si ninguno de sus planes de acceso libre esta abierto a esta hora, se cierra (horario del plan).
+                if (o.bloqueo() == null && pagan.stream().noneMatch(m -> m.getPlan().accesoLibreAbiertoA(ahora))) {
+                    o = conBloqueo(o, "El acceso libre con tu plan es de " + pagan.get(0).getPlan().horarioAccesoLibre());
                 }
                 opciones.add(o);
             }
@@ -333,15 +333,9 @@ public class AsistenciaService {
                                 .filter(d -> d.getCentro().getId().equals(centroId))
                                 .orElseThrow(() -> new ResourceNotFoundException("Disciplina no encontrada"))
                         : null;
-        if (clase == null && disciplina != null && !disciplina.permiteAccesoLibre()) {
-            throw new IllegalStateException(disciplina.getNombre() + " es por clases: elige a qué clase de hoy entra");
-        }
         if (clase == null && disciplina != null && hayClaseEnCurso(alcance, disciplina, LocalTime.now())) {
             throw new IllegalStateException("En este momento hay clase de " + disciplina.getNombre()
                     + ". El acceso libre es fuera del horario de clases.");
-        }
-        if (clase == null && disciplina != null && !disciplina.accesoLibreAbiertoA(LocalTime.now())) {
-            throw new IllegalStateException("El acceso libre a " + disciplina.getNombre() + " es de " + disciplina.horarioAccesoLibre());
         }
         final boolean accesoLibre = clase == null && disciplina != null;
 
@@ -359,16 +353,21 @@ public class AsistenciaService {
                 throw new IllegalStateException("La membresía «" + membresia.getPlanNombreSnapshot() + "» no incluye "
                         + (disciplina != null ? disciplina.getNombre() : "esta disciplina"));
             }
-            if (accesoLibre && soloClases(membresia, disciplina)) {
+            if (accesoLibre && soloClases(membresia)) {
                 throw new IllegalStateException("El plan «" + membresia.getPlanNombreSnapshot() + "» es por clases: elige a qué clase de "
                         + disciplina.getNombre() + " entra");
             }
         } else {
             membresia = membresiaService.usablesHoy(alumno).stream()
                     .filter(m -> membresiaService.cubreDisciplina(m, disciplina))
-                    .filter(m -> !accesoLibre || !soloClases(m, disciplina))
+                    .filter(m -> !accesoLibre || !soloClases(m))
                     .findFirst()
                     .orElseThrow(() -> new IllegalStateException(membresiaService.motivoSinMembresia(alumno, disciplina)));
+        }
+        // Acceso libre: respeta el horario de acceso libre del plan del alumno.
+        if (accesoLibre && membresia.getPlan() != null && !membresia.getPlan().accesoLibreAbiertoA(LocalTime.now())) {
+            throw new IllegalStateException("El acceso libre con el plan «" + membresia.getPlanNombreSnapshot()
+                    + "» es de " + membresia.getPlan().horarioAccesoLibre());
         }
         // Si la compro hoy con clase disponible, esta asistencia arranca su vigencia (y anularla no lo revierte).
         boolean arrancaMembresia = membresia.getEstado() == EstadoMembresia.PENDIENTE;
@@ -639,9 +638,9 @@ public class AsistenciaService {
                 o.horarioFijo(), o.reservada(), o.requiereInscripcion(), o.lugaresDisponibles(), o.capacidad());
     }
 
-    /** En una disciplina mixta, un plan "por clases" no da acceso libre (MembresiaPlan#requiereClase). */
-    private static boolean soloClases(Membresia m, Disciplina d) {
-        return d != null && d.getModalidad() == ModalidadDisciplina.MIXTA && m.getPlan() != null && m.getPlan().isRequiereClase();
+    /** El plan del alumno es "por clases": no da acceso libre (el tipo de acceso vive en el plan). */
+    private static boolean soloClases(Membresia m) {
+        return m.getPlan() != null && !m.getPlan().daAccesoLibre();
     }
 
     private OpcionesAsistenciaDto.Opcion opcionLibre(Disciplina d, List<Membresia> pagan, Map<Long, BigDecimal> saldos,

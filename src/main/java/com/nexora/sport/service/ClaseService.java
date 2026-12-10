@@ -346,10 +346,6 @@ public class ClaseService {
         Disciplina disciplina = disciplinaRepository.findById(request.disciplinaId())
                 .orElseThrow(() -> new ResourceNotFoundException("Disciplina no encontrada"));
         AlcanceCentro.exigir(disciplina.getCentro(), centroId, "Disciplina no encontrada");
-        if (!disciplina.permiteClases()) {
-            throw new IllegalArgumentException(disciplina.getNombre() + " es de acceso libre: no lleva clases. "
-                    + "Si también quieres darle clases, cámbiala a «Acceso libre y clases» en Disciplinas.");
-        }
 
         Lugar lugar = null;
         if (request.lugarId() != null) {
@@ -373,8 +369,6 @@ public class ClaseService {
                         "El cupo excede la capacidad de la instalacion (" + lugar.getCapacidadMaxima()
                                 + "); solo un administrador puede autorizarlo");
             }
-        } else if (disciplina.isRequiereInstalacion()) {
-            throw new IllegalArgumentException("Esta disciplina requiere seleccionar una instalacion");
         }
 
         DiaSemana dia = DiaSemana.valueOf(request.diaSemana());

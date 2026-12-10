@@ -23,6 +23,9 @@ public record MembresiaDto(
         BigDecimal precioOriginal,
         BigDecimal descuento,
         BigDecimal precioFinal,
+        /** Price lock: precio congelado y hasta cuando sigue vigente (null = sin candado). */
+        BigDecimal precioCongelado,
+        LocalDate congeladoHasta,
         BigDecimal totalPagado,
         BigDecimal saldo,
         String estado,

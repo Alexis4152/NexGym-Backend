@@ -6,6 +6,7 @@ import com.nexora.sport.dto.PageResponse;
 import com.nexora.sport.exception.ResourceNotFoundException;
 import com.nexora.sport.model.Disciplina;
 import com.nexora.sport.model.MembresiaPlan;
+import com.nexora.sport.model.TipoAccesoPlan;
 import com.nexora.sport.model.TipoPlanMembresia;
 import com.nexora.sport.model.UnidadDuracion;
 import com.nexora.sport.model.Usuario;
@@ -145,7 +146,32 @@ public class MembresiaPlanService {
                 request.descuentoMaximoMonto(), request.descuentoMaximoPorcentaje());
         plan.setDescuentoMaximoMonto(request.descuentoMaximoMonto());
         plan.setDescuentoMaximoPorcentaje(request.descuentoMaximoPorcentaje());
-        plan.setRequiereClase(Boolean.TRUE.equals(request.requiereClase()));
+        TipoAccesoPlan tipoAcceso = request.tipoAcceso() != null
+                ? TipoAccesoPlan.valueOf(request.tipoAcceso()) : TipoAccesoPlan.AMBAS;
+        plan.setTipoAcceso(tipoAcceso);
+        boolean daLibre = tipoAcceso != TipoAccesoPlan.POR_CLASES;
+        boolean todoElDia = !daLibre || request.accesoLibre24h() == null || request.accesoLibre24h();
+        if (daLibre && !todoElDia) {
+            if (request.accesoLibreApertura() == null || request.accesoLibreCierre() == null) {
+                throw new IllegalArgumentException("Indica a qué hora abre y cierra el acceso libre, o elige 24 horas");
+            }
+            if (request.accesoLibreApertura().equals(request.accesoLibreCierre())) {
+                throw new IllegalArgumentException("La hora de apertura y la de cierre no pueden ser iguales (para todo el día elige 24 horas)");
+            }
+        }
+        plan.setAccesoLibre24h(todoElDia);
+        plan.setAccesoLibreApertura(daLibre && !todoElDia ? request.accesoLibreApertura() : null);
+        plan.setAccesoLibreCierre(daLibre && !todoElDia ? request.accesoLibreCierre() : null);
+
+        boolean congelable = Boolean.TRUE.equals(request.precioCongelable());
+        plan.setPrecioCongelable(congelable);
+        plan.setCongelacionMeses(congelable ? (request.congelacionMeses() != null ? request.congelacionMeses() : 12) : null);
+        if (request.disponibleDesde() != null && request.disponibleHasta() != null
+                && request.disponibleHasta().isBefore(request.disponibleDesde())) {
+            throw new IllegalArgumentException("La fecha final de disponibilidad no puede ser anterior a la inicial.");
+        }
+        plan.setDisponibleDesde(request.disponibleDesde());
+        plan.setDisponibleHasta(request.disponibleHasta());
 
         Set<Disciplina> disciplinas = new HashSet<>();
         if (!request.accesoCompleto()) {
@@ -154,18 +180,6 @@ public class MembresiaPlanService {
                 throw new IllegalArgumentException("Selecciona al menos una disciplina (o marca 'acceso a todas las disciplinas').");
             }
             disciplinas.addAll(disciplinaRepository.findAllById(request.disciplinaIds()));
-            // Amarre por semantica de acceso: un plan POR CLASES (paquete de clases o pase) no puede
-            // incluir disciplinas de SOLO acceso libre, porque esas no tienen clases que consumir.
-            boolean planPorClases = tipo == TipoPlanMembresia.POR_CLASES || tipo == TipoPlanMembresia.PASE;
-            if (planPorClases) {
-                List<String> soloAccesoLibre = disciplinas.stream()
-                        .filter(d -> d.getModalidad() == com.nexora.sport.model.ModalidadDisciplina.ACCESO_LIBRE)
-                        .map(Disciplina::getNombre).sorted().toList();
-                if (!soloAccesoLibre.isEmpty()) {
-                    throw new IllegalArgumentException("Un plan por clases no puede incluir disciplinas de solo acceso libre ("
-                            + String.join(", ", soloAccesoLibre) + "). Usa un plan por periodo para esas disciplinas.");
-                }
-            }
         }
         plan.setDisciplinas(disciplinas);
 
@@ -214,7 +228,10 @@ public class MembresiaPlanService {
                 p.getDisciplinas().stream().map(Disciplina::getId).collect(Collectors.toSet()),
                 p.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet()),
                 p.getDescuentoMaximoMonto(), p.getDescuentoMaximoPorcentaje(),
-                p.getImagenUrl(), p.isRequiereClase()
+                p.getImagenUrl(),
+                p.getTipoAcceso() != null ? p.getTipoAcceso().name() : TipoAccesoPlan.AMBAS.name(),
+                p.isAccesoLibre24h(), p.getAccesoLibreApertura(), p.getAccesoLibreCierre(), p.horarioAccesoLibre(),
+                p.isPrecioCongelable(), p.getCongelacionMeses(), p.getDisponibleDesde(), p.getDisponibleHasta()
         );
     }
 }

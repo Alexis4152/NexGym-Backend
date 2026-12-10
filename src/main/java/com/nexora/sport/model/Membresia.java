@@ -82,6 +82,17 @@ public class Membresia {
     @Column(name = "precio_final", nullable = false, precision = 10, scale = 2)
     private BigDecimal precioFinal;
 
+    /**
+     * Precio congelado (price lock): si el plan es precioCongelable, al contratar se graba aqui el
+     * precio vigente y en {@link #congeladoHasta} la fecha limite. Mientras siga vigente, las
+     * renovaciones del MISMO plan cobran este precio en vez del precio actual del plan. Null = sin candado.
+     */
+    @Column(name = "precio_congelado", precision = 10, scale = 2)
+    private BigDecimal precioCongelado;
+
+    @Column(name = "congelado_hasta")
+    private LocalDate congeladoHasta;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private EstadoMembresia estado = EstadoMembresia.ACTIVA;

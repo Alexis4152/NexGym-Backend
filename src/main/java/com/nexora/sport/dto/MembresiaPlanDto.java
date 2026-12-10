@@ -1,6 +1,8 @@
 package com.nexora.sport.dto;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.Set;
 
 public record MembresiaPlanDto(
@@ -26,5 +28,17 @@ public record MembresiaPlanDto(
         BigDecimal descuentoMaximoPorcentaje,
         /** Imagen opcional del plan (null si no tiene). */
         String imagenUrl,
-        boolean requiereClase
+        /** Tipo de acceso del plan: POR_CLASES, ACCESO_LIBRE o AMBAS. */
+        String tipoAcceso,
+        boolean accesoLibre24h,
+        LocalTime accesoLibreApertura,
+        LocalTime accesoLibreCierre,
+        /** "24 horas" o "06:00 a 22:00" (solo tiene sentido si da acceso libre). */
+        String horarioAccesoLibre,
+        /** Price lock: conserva el precio al contratar durante congelacionMeses. */
+        boolean precioCongelable,
+        Integer congelacionMeses,
+        /** Ventana de promocion para altas nuevas (null = siempre disponible). */
+        LocalDate disponibleDesde,
+        LocalDate disponibleHasta
 ) {}

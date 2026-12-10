@@ -134,6 +134,7 @@ public class MembresiaService {
         if (!aCredito || request.credito().deja().signum() > 0) assertCorteAbierto(actor);
         Long centroId = tenantScope.scopeId(actor);
         MembresiaPlan plan = buscarPlanDelCentro(request.planId(), centroId);
+        validarPlanContratable(plan);
         assertCupoDisponible(plan);
         Alumno alumno = buscarAlumnoDelCentro(request.alumnoId(), centroId);
         boolean avisoCruce = reglaMembresias.validarAlta(alumno, plan, request.aceptaAvisoCruce());
@@ -174,13 +175,33 @@ public class MembresiaService {
      * futura (p. ej. empezar el 1o de mes), se respeta tal cual.
      */
     private void aplicarReglaDeInicioSiAplica(Membresia m, Long centroId, LocalDate fechaSolicitada, Long sucursalPreferidaId) {
-        if (fechaSolicitada != null && fechaSolicitada.isAfter(LocalDate.now())) return;
+        LocalDate hoy = LocalDate.now();
+        // Fecha futura elegida a proposito (incluye "proximo dia habil" de un plan libre): se respeta
+        // tal cual; construirMembresia ya la dejo PENDIENTE con su vigencia.
+        if (fechaSolicitada != null && fechaSolicitada.isAfter(hoy)) return;
+
+        // Plan de acceso libre o sin disciplina especifica: no se amarra a una clase. Arranca HOY si
+        // el staff lo eligio (o es lo previsto), o el proximo dia habil si hoy el centro no abre.
+        if (!inicioMembresiaService.requiereClaseParaIniciar(m.getPlan(), m.getDisciplinas())) {
+            InicioMembresiaDto inicio = inicioMembresiaService.calcular(centroId, m.getPlan(), m.getDisciplinas(),
+                    resolverSucursalPreferida(centroId, m.getAlumno(), sucursalPreferidaId));
+            boolean quiereHoy = fechaSolicitada != null ? fechaSolicitada.equals(hoy) : inicio.permiteInicioHoy();
+            LocalDate ini = quiereHoy && inicio.permiteInicioHoy() ? hoy : inicio.fechaInicio();
+            m.setFechaInicio(ini);
+            m.setFechaFin(calcularFin(m.getPlan(), ini));
+            m.setFechaInicioAnticipable(null);
+            m.setEstado(ini.isAfter(hoy) ? EstadoMembresia.PENDIENTE : EstadoMembresia.ACTIVA);
+            return;
+        }
+
+        // Plan por clases con disciplina: regla de clase disponible hoy (arranca al registrar
+        // asistencia hoy; si no, el proximo dia habil).
         InicioMembresiaDto inicio = inicioMembresiaService.calcular(centroId, m.getPlan(), m.getDisciplinas(),
                 resolverSucursalPreferida(centroId, m.getAlumno(), sucursalPreferidaId));
         m.setFechaInicio(inicio.fechaInicio());
         m.setFechaFin(calcularFin(m.getPlan(), inicio.fechaInicio()));
         m.setFechaInicioAnticipable(inicio.fechaInicioAnticipable());
-        m.setEstado(EstadoMembresia.PENDIENTE);
+        m.setEstado(inicio.fechaInicio().isAfter(hoy) ? EstadoMembresia.PENDIENTE : EstadoMembresia.ACTIVA);
     }
 
     /** Constancia de que recepcion le explico al alumno lo de los horarios (ver ReglaMembresiasDelAlumno). */
@@ -562,13 +583,51 @@ public class MembresiaService {
         m.setFechaFin(calcularFin(plan, inicio));
         m.setNumeroClasesContratadas(plan.getNumeroClasesIncluidas());
         m.setClasesRestantes(plan.getNumeroClasesIncluidas());
-        m.setPrecioOriginal(plan.getPrecio());
+        BigDecimal precioBase = aplicarCongelacion(m, plan, inicio, anterior);
+        m.setPrecioOriginal(precioBase);
         m.setDescuento(descuento);
-        m.setPrecioFinal(plan.getPrecio().subtract(descuento));
+        m.setPrecioFinal(precioBase.subtract(descuento));
         m.setEstado(inicio.isAfter(LocalDate.now()) ? EstadoMembresia.PENDIENTE : EstadoMembresia.ACTIVA);
         m.setMembresiaAnterior(anterior);
         validarYAplicarDisciplinas(m, plan, disciplinaIds);
         return m;
+    }
+
+    /**
+     * Price lock. Devuelve el precio base a cobrar y, cuando aplica, graba el candado en la membresia:
+     * - Renovacion con candado vigente del MISMO plan: cobra el precio congelado y hereda el candado.
+     * - Alta nueva de un plan congelable: graba un candado por {@code congelacionMeses} desde el inicio.
+     * - En cualquier otro caso (candado vencido, cambio de plan, plan no congelable): precio actual del plan.
+     */
+    private BigDecimal aplicarCongelacion(Membresia m, MembresiaPlan plan, LocalDate inicio, Membresia anterior) {
+        boolean candadoVigente = anterior != null
+                && anterior.getPrecioCongelado() != null && anterior.getCongeladoHasta() != null
+                && !inicio.isAfter(anterior.getCongeladoHasta())
+                && anterior.getPlan() != null && anterior.getPlan().getId().equals(plan.getId());
+        if (candadoVigente) {
+            m.setPrecioCongelado(anterior.getPrecioCongelado());
+            m.setCongeladoHasta(anterior.getCongeladoHasta());
+            return anterior.getPrecioCongelado();
+        }
+        if (anterior == null && plan.isPrecioCongelable()) {
+            int meses = plan.getCongelacionMeses() != null ? plan.getCongelacionMeses() : 12;
+            m.setPrecioCongelado(plan.getPrecio());
+            m.setCongeladoHasta(inicio.plusMonths(meses));
+        }
+        return plan.getPrecio();
+    }
+
+    /** La promo solo se contrata (altas nuevas) dentro de su ventana; las renovaciones no se revisan. */
+    private void validarPlanContratable(MembresiaPlan plan) {
+        LocalDate hoy = LocalDate.now();
+        if (plan.getDisponibleDesde() != null && hoy.isBefore(plan.getDisponibleDesde())) {
+            throw new IllegalArgumentException("El plan \"" + plan.getNombre() + "\" se puede contratar a partir del "
+                    + plan.getDisponibleDesde());
+        }
+        if (plan.getDisponibleHasta() != null && hoy.isAfter(plan.getDisponibleHasta())) {
+            throw new IllegalArgumentException("La promoción del plan \"" + plan.getNombre() + "\" terminó el "
+                    + plan.getDisponibleHasta());
+        }
     }
 
     private void validarYAplicarDisciplinas(Membresia m, MembresiaPlan plan, Set<Long> disciplinaIds) {
@@ -671,7 +730,8 @@ public class MembresiaService {
                 m.getDisciplinas().stream().map(Disciplina::getId).collect(Collectors.toSet()),
                 m.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet()),
                 m.getFechaInicio(), m.getFechaFin(), m.getNumeroClasesContratadas(), m.getClasesRestantes(),
-                m.getPrecioOriginal(), m.getDescuento(), m.getPrecioFinal(), totalPagado, saldo,
+                m.getPrecioOriginal(), m.getDescuento(), m.getPrecioFinal(),
+                m.getPrecioCongelado(), m.getCongeladoHasta(), totalPagado, saldo,
                 m.getEstado().name(), diasParaVencer, indicadores,
                 m.getMembresiaAnterior() != null ? m.getMembresiaAnterior().getId() : null, renovada,
                 m.getSuspendidaMotivo(), m.getCanceladaMotivo(), m.getFechaInicioAnticipable(),

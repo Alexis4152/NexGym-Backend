@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -80,6 +81,26 @@ public class MembresiaPlan {
     @Column(name = "descuento_maximo_porcentaje", precision = 5, scale = 2)
     private BigDecimal descuentoMaximoPorcentaje;
 
+    /**
+     * Price lock: al contratar este plan, la membresia conserva su precio durante
+     * {@link #congelacionMeses} meses; las renovaciones del mismo plan cobran ese precio aunque
+     * el plan suba de precio despues (ver MembresiaService#construirMembresia).
+     */
+    @Column(name = "precio_congelable", nullable = false, columnDefinition = "boolean default false")
+    private boolean precioCongelable = false;
+
+    /** Meses que dura el precio congelado desde el alta (default 12). Solo aplica si precioCongelable. */
+    @Column(name = "congelacion_meses")
+    private Integer congelacionMeses = 12;
+
+    /** Ventana de promocion: el plan solo se puede contratar (altas nuevas) dentro de este rango.
+     *  Null = siempre disponible. Las renovaciones de un alumno ya congelado se respetan aunque pase. */
+    @Column(name = "disponible_desde")
+    private LocalDate disponibleDesde;
+
+    @Column(name = "disponible_hasta")
+    private LocalDate disponibleHasta;
+
     @Column(nullable = false)
     private boolean activo = true;
 
@@ -87,10 +108,45 @@ public class MembresiaPlan {
     @Column(name = "imagen_url", length = 300)
     private String imagenUrl;
 
-    /** En disciplinas MIXTAS (acceso libre y clases): true = el plan es por clases (hay que
-     * asignarle su clase, sin acceso libre); false = acceso libre en el horario de la disciplina. */
-    @Column(name = "requiere_clase", nullable = false, columnDefinition = "boolean default false")
-    private boolean requiereClase = false;
+    /** Como da acceso este plan (antes vivia en la disciplina como modalidad). Null = AMBAS (compat.). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "tipo_acceso", length = 20)
+    private TipoAccesoPlan tipoAcceso = TipoAccesoPlan.AMBAS;
+
+    /** Horario del acceso libre de este plan: 24 horas, o de apertura a cierre. Solo aplica si da acceso libre. */
+    @Column(name = "acceso_libre_24h", nullable = false, columnDefinition = "boolean default true")
+    private boolean accesoLibre24h = true;
+
+    /** Si cierre es antes que apertura, el horario cruza la medianoche (p. ej. 18:00 a 02:00). */
+    @Column(name = "acceso_libre_apertura")
+    private java.time.LocalTime accesoLibreApertura;
+
+    @Column(name = "acceso_libre_cierre")
+    private java.time.LocalTime accesoLibreCierre;
+
+    /** Null se trata como AMBAS para no romper planes creados antes del tipo de acceso. */
+    public boolean daAccesoLibre() {
+        return tipoAcceso == null || tipoAcceso != TipoAccesoPlan.POR_CLASES;
+    }
+
+    public boolean daClases() {
+        return tipoAcceso == null || tipoAcceso != TipoAccesoPlan.ACCESO_LIBRE;
+    }
+
+    /** Si a esa hora se permite el acceso libre con este plan. */
+    public boolean accesoLibreAbiertoA(java.time.LocalTime hora) {
+        if (accesoLibre24h || accesoLibreApertura == null || accesoLibreCierre == null) return true;
+        if (accesoLibreCierre.isAfter(accesoLibreApertura)) {
+            return !hora.isBefore(accesoLibreApertura) && hora.isBefore(accesoLibreCierre);
+        }
+        return !hora.isBefore(accesoLibreApertura) || hora.isBefore(accesoLibreCierre); // cruza la medianoche
+    }
+
+    /** "24 horas" o "06:00 a 22:00". */
+    public String horarioAccesoLibre() {
+        if (accesoLibre24h || accesoLibreApertura == null || accesoLibreCierre == null) return "24 horas";
+        return accesoLibreApertura + " a " + accesoLibreCierre;
+    }
 
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(

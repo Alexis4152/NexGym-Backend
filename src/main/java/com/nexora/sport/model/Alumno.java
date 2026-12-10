@@ -49,6 +49,11 @@ public class Alumno {
     @Column(name = "tutor_nombre", length = 150)
     private String tutorNombre;
 
+    /** Fecha de nacimiento del padre o tutor (menor de edad). Se captura para validar su
+     * identificacion oficial (INE) al habilitar credito (ver CreditoService#autorizar). */
+    @Column(name = "tutor_fecha_nacimiento")
+    private LocalDate tutorFechaNacimiento;
+
     /** Menor que usa el mismo telefono que otro alumno de su familia. */
     @Column(name = "telefono_compartido", nullable = false, columnDefinition = "boolean default false")
     private boolean telefonoCompartido = false;

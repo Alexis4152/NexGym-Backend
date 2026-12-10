@@ -25,5 +25,6 @@ public record AlumnoDto(
         /** Menor de edad: telefono es el de su padre o tutor. */
         boolean menorDeEdad,
         String tutorNombre,
+        LocalDate tutorFechaNacimiento,
         boolean telefonoCompartido
 ) {}

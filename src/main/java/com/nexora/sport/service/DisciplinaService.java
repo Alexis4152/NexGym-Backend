@@ -6,7 +6,6 @@ import com.nexora.sport.dto.PageResponse;
 import com.nexora.sport.exception.FieldConflictException;
 import com.nexora.sport.exception.ResourceNotFoundException;
 import com.nexora.sport.model.Disciplina;
-import com.nexora.sport.model.ModalidadDisciplina;
 import com.nexora.sport.model.Usuario;
 import com.nexora.sport.repository.CentroRepository;
 import com.nexora.sport.repository.DisciplinaRepository;
@@ -84,30 +83,15 @@ public class DisciplinaService {
     }
 
     private void aplicar(Disciplina d, DisciplinaRequest request) {
+        // La disciplina es solo informativa: el tipo de acceso (libre/clases/ambas) y su horario
+        // viven en el plan (ver MembresiaPlan#tipoAcceso); la clase define su cupo e instalacion.
         d.setNombre(request.nombre());
         d.setDescripcion(request.descripcion());
         d.setIcono(request.icono());
         d.setColor(request.color());
-        d.setModalidad(ModalidadDisciplina.valueOf(request.modalidad()));
-        d.setLimiteAlumnos(request.limiteAlumnos());
-        d.setRequiereInstalacion(request.requiereInstalacion());
-        boolean todoElDia = request.accesoLibre24h() == null || request.accesoLibre24h() || !d.permiteAccesoLibre();
-        if (!todoElDia) {
-            if (request.accesoLibreApertura() == null || request.accesoLibreCierre() == null) {
-                throw new IllegalArgumentException("Indica a qué hora abre y cierra el acceso libre, o elige 24 horas");
-            }
-            if (request.accesoLibreApertura().equals(request.accesoLibreCierre())) {
-                throw new IllegalArgumentException("La hora de apertura y la de cierre no pueden ser iguales (para todo el día elige 24 horas)");
-            }
-        }
-        d.setAccesoLibre24h(todoElDia);
-        d.setAccesoLibreApertura(todoElDia ? null : request.accesoLibreApertura());
-        d.setAccesoLibreCierre(todoElDia ? null : request.accesoLibreCierre());
     }
 
     public DisciplinaDto toDto(Disciplina d) {
-        return new DisciplinaDto(d.getId(), d.getNombre(), d.getDescripcion(), d.getIcono(), d.getColor(),
-                d.getModalidad().name(), d.getLimiteAlumnos(), d.isRequiereInstalacion(), d.isActivo(),
-                d.isAccesoLibre24h(), d.getAccesoLibreApertura(), d.getAccesoLibreCierre(), d.horarioAccesoLibre());
+        return new DisciplinaDto(d.getId(), d.getNombre(), d.getDescripcion(), d.getIcono(), d.getColor(), d.isActivo());
     }
 }

@@ -52,24 +52,46 @@ public class InicioMembresiaService {
         LocalDateTime ahora = LocalDateTime.now();
         LocalDate hoy = ahora.toLocalDate();
         LocalDate siguiente = calendario.siguienteDiaHabil(centroId, hoy);
-        Optional<ClaseHoy> clase = buscarClaseDisponibleHoy(centroId, plan, disciplinasElegidas, sucursalPreferida, ahora);
+        boolean hoyHabil = calendario.esDiaHabil(centroId, hoy);
 
+        // Plan de ACCESO LIBRE, o que da clases pero sin disciplina especifica (acceso completo):
+        // no depende de una clase. El staff decide si arranca hoy o el proximo dia habil.
+        if (!requiereClaseParaIniciar(plan, disciplinasElegidas)) {
+            String mensaje = hoyHabil
+                    ? "Este plan no depende de una clase: puede empezar hoy mismo o el "
+                            + FECHA_TEXTO.format(siguiente) + ". Elige cuándo arranca la membresía."
+                    : "Hoy el centro no abre. La membresía empezará el " + FECHA_TEXTO.format(siguiente) + ".";
+            return new InicioMembresiaDto(false, false, hoyHabil, hoyHabil ? hoy : siguiente, siguiente,
+                    null, null, null, null, null, mensaje);
+        }
+
+        // Plan POR CLASES con disciplina: busca si hoy queda una clase de ESA disciplina.
+        Optional<ClaseHoy> clase = buscarClaseDisponibleHoy(centroId, plan, disciplinasElegidas, sucursalPreferida, ahora);
         if (clase.isEmpty()) {
             String donde = sucursalPreferida != null ? " en " + sucursalPreferida.getNombre() : "";
-            String porque = calendario.esDiaHabil(centroId, hoy)
+            String porque = hoyHabil
                     ? "Ya no hay clases disponibles hoy" + donde + " para su disciplina. "
                     : "Hoy no es día hábil del centro. ";
-            return new InicioMembresiaDto(false, siguiente, null, null, null, null, null,
+            return new InicioMembresiaDto(true, false, false, siguiente, siguiente, null, null, null, null, null,
                     porque + "Su membresía empezará a correr el " + FECHA_TEXTO.format(siguiente) + ".");
         }
         Clase c = clase.get().clase();
-        return new InicioMembresiaDto(true, siguiente, hoy,
+        return new InicioMembresiaDto(true, true, false, siguiente, siguiente, hoy,
                 c.getDisciplina().getNombre(), c.getSucursal().getNombre(), String.valueOf(c.getHoraInicio()),
                 clase.get().lugares(),
                 "Todavía hay clase de " + c.getDisciplina().getNombre() + " hoy a las " + c.getHoraInicio()
                         + " en " + c.getSucursal().getNombre() + " (" + clase.get().lugares() + " lugares). "
                         + "Si registra su asistencia hoy, su membresía empieza a correr desde hoy; "
                         + "si no asiste, empezará el " + FECHA_TEXTO.format(siguiente) + ".");
+    }
+
+    /**
+     * true = la vigencia depende de que hoy quede una clase (plan por clases con una o varias
+     * disciplinas concretas). false = plan de acceso libre, o sin disciplina especifica (acceso
+     * completo): no se amarra a una clase y el staff elige si arranca hoy o el proximo dia habil.
+     */
+    public boolean requiereClaseParaIniciar(MembresiaPlan plan, Set<Disciplina> disciplinasElegidas) {
+        return plan.daClases() && disciplinasPermitidas(plan, disciplinasElegidas) != null;
     }
 
     /** La primera clase de hoy (por hora) que cumple la regla del punto 1, si hay. */

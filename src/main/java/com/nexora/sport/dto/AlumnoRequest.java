@@ -23,5 +23,6 @@ public record AlumnoRequest(
         /** Menor de edad: telefono es el de su padre o tutor, que puede compartir con sus hermanos. */
         Boolean menorDeEdad,
         @Size(max = 150) String tutorNombre,
+        LocalDate tutorFechaNacimiento,
         Boolean telefonoCompartido
 ) {}

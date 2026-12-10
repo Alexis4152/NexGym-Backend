@@ -25,7 +25,7 @@ public final class CreditoDtos {
 
     /** Alumno encontrado por nombre o telefono: lo necesario para compararlo con su identificacion (sin su deuda). */
     public record AlumnoCreditoDto(Long alumnoId, String nombre, String fotoUrl, String telefono, java.time.LocalDate fechaNacimiento,
-                                   boolean menorDeEdad, String tutorNombre) {}
+                                   boolean menorDeEdad, String tutorNombre, java.time.LocalDate tutorFechaNacimiento) {}
 
     public record AutorizarRequest(@NotNull Boolean autorizado) {}
 

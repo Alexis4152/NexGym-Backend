@@ -266,6 +266,7 @@ public class AlumnoService {
         alumno.setTelefono(r.telefono());
         alumno.setMenorDeEdad(menor);
         alumno.setTutorNombre(menor ? r.tutorNombre().trim() : null);
+        alumno.setTutorFechaNacimiento(menor ? r.tutorFechaNacimiento() : null);
         alumno.setTelefonoCompartido(comparte);
     }
 
@@ -302,7 +303,7 @@ public class AlumnoService {
                 a.getObservaciones(), a.getEstado().name(), a.getFechaIngreso(),
                 a.getDisciplinas().stream().map(Disciplina::getId).collect(Collectors.toSet()),
                 a.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet()),
-                a.isCreditoAutorizado(), a.isMenorDeEdad(), a.getTutorNombre(), a.isTelefonoCompartido()
+                a.isCreditoAutorizado(), a.isMenorDeEdad(), a.getTutorNombre(), a.getTutorFechaNacimiento(), a.isTelefonoCompartido()
         );
     }
 }
