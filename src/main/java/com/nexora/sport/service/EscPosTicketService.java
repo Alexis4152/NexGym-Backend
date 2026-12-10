@@ -35,9 +35,7 @@ public class EscPosTicketService {
         ctl(buf, 0x1B, 0x45, 0x01); // negritas on
         text(buf, wrap(centro.getNombre()) + "\n");
         ctl(buf, 0x1B, 0x45, 0x00); // negritas off
-        if (centro.getDireccion() != null && !centro.getDireccion().isBlank()) {
-            text(buf, wrap(centro.getDireccion()) + "\n");
-        }
+        direccionCentro(buf, centro);
         text(buf, line() + "\n");
 
         ctl(buf, 0x1B, 0x61, 0x00); // alinear izquierda
@@ -113,9 +111,7 @@ public class EscPosTicketService {
         ctl(buf, 0x1B, 0x45, 0x01);
         text(buf, wrap(centro.getNombre()) + "\n");
         ctl(buf, 0x1B, 0x45, 0x00);
-        if (centro.getDireccion() != null && !centro.getDireccion().isBlank()) {
-            text(buf, wrap(centro.getDireccion()) + "\n");
-        }
+        direccionCentro(buf, centro);
         text(buf, "TICKET DE MEMBRESIA\n");
         text(buf, line() + "\n");
 
@@ -177,6 +173,17 @@ public class EscPosTicketService {
             ctl(buf, 0x1B, 0x70, 0x00, 0x19, 0xFA);
         }
         return toHex(buf.toByteArray());
+    }
+
+    /** Direccion del centro en varios renglones centrados (cada parte en su linea, como el PDF).
+     * Si el centro no tiene domicilio estructurado, cae al texto libre antiguo. */
+    private void direccionCentro(ByteArrayOutputStream buf, Centro centro) {
+        java.util.List<String> lineas = centro.getDomicilio() != null ? centro.getDomicilio().lineasTicket() : java.util.List.of();
+        if (!lineas.isEmpty()) {
+            for (String l : lineas) text(buf, wrap(l) + "\n");
+        } else if (centro.getDireccion() != null && !centro.getDireccion().isBlank()) {
+            text(buf, wrap(centro.getDireccion()) + "\n");
+        }
     }
 
     private String metodoCorto(MetodoPago metodo) {

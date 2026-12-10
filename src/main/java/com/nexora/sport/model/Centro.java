@@ -50,6 +50,11 @@ public class Centro {
     @Column(nullable = false)
     private boolean activo = true;
 
+    /** Maximo de sucursales activas que puede tener el centro (plan contratado). Solo lo
+     * asigna el SUPER_ADMIN; null = sin limite. Se valida al crear una sucursal. */
+    @Column(name = "limite_sucursales")
+    private Integer limiteSucursales;
+
     @Column(name = "apartados_activo", nullable = false)
     private boolean apartadosActivo = false;
 

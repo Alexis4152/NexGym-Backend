@@ -39,5 +39,9 @@ public record CentroDto(
         java.math.BigDecimal creditoInteresDeuda,
         Integer creditoInteresDeudaDias,
         boolean apartadosPagoTarjeta,
+        /** Maximo de sucursales activas (plan contratado); null = sin limite. */
+        Integer limiteSucursales,
+        /** Cuantas sucursales activas tiene hoy el centro (para mostrar "usadas de maximo"). */
+        long sucursalesActivas,
         DatosTransferenciaDto transferencia
 ) {}

@@ -9,6 +9,8 @@ public record MembresiaDto(
         Long id,
         Long alumnoId,
         String alumnoNombre,
+        /** Si el alumno tiene habilitada la opcion de credito (para bloquear ese metodo si no). */
+        boolean alumnoCreditoAutorizado,
         Long planId,
         String planNombre,
         String tipoPlanSnapshot,

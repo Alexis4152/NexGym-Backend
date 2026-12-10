@@ -666,7 +666,7 @@ public class MembresiaService {
         }
 
         return new MembresiaDto(
-                m.getId(), m.getAlumno().getId(), m.getAlumno().getNombre(), m.getPlan().getId(),
+                m.getId(), m.getAlumno().getId(), m.getAlumno().getNombre(), m.getAlumno().isCreditoAutorizado(), m.getPlan().getId(),
                 m.getPlanNombreSnapshot(), m.getTipoPlanSnapshot().name(),
                 m.getDisciplinas().stream().map(Disciplina::getId).collect(Collectors.toSet()),
                 m.getDisciplinas().stream().map(Disciplina::getNombre).collect(Collectors.toSet()),

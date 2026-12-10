@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.NumberFormat;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
 
 /** Genera el PDF del ticket de una venta, a partir de lo que ya quedo guardado en la BD. */
@@ -50,7 +51,12 @@ public class TicketPdfService {
             Centro centro = venta.getCentro();
             agregarLogo(document, centro);
             agregarParrafoCentrado(document, centro.getNombre(), FONT_STORE_NAME);
-            if (centro.getDireccion() != null && !centro.getDireccion().isBlank()) {
+            // Direccion en varios renglones (como DemoPV), para que no se vea todo en una sola linea.
+            List<String> lineasDireccion = centro.getDomicilio() != null ? centro.getDomicilio().lineasTicket() : List.of();
+            if (!lineasDireccion.isEmpty()) {
+                for (String linea : lineasDireccion) agregarParrafoCentrado(document, linea, FONT_SUBTLE);
+            } else if (centro.getDireccion() != null && !centro.getDireccion().isBlank()) {
+                // Centros viejos sin domicilio estructurado: se conserva el texto libre.
                 agregarParrafoCentrado(document, centro.getDireccion(), FONT_SUBTLE);
             }
             if (centro.getTelefono() != null && !centro.getTelefono().isBlank()) {

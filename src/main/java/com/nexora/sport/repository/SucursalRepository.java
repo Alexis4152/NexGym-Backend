@@ -12,6 +12,7 @@ public interface SucursalRepository extends JpaRepository<Sucursal, Long> {
     Page<Sucursal> findByCentroId(Long centroId, Pageable pageable);
     List<Sucursal> findByCentroIdAndActivoTrueOrderByNombre(Long centroId);
     boolean existsByCentroIdAndActivoTrue(Long centroId);
+    long countByCentroIdAndActivoTrue(Long centroId);
 
     /** Alcance por sucursal (ver TenantScope#sucursalesPermitidas) para Admin/Operativo:
      * solo las sucursales que tienen asignadas, no todas las del centro. */

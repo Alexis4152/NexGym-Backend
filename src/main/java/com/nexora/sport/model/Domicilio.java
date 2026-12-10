@@ -56,6 +56,24 @@ public class Domicilio {
         return String.join(", ", partes);
     }
 
+    /** La direccion partida en renglones para el ticket (correo/impresion): cada parte en su
+     * propia linea y en orden (calle+numeros, colonia, C.P., municipio, estado, pais), saltando
+     * las vacias -- como DemoPV, para que no se vea todo amontonado en una sola linea. */
+    public List<String> lineasTicket() {
+        List<String> lineas = new ArrayList<>();
+        StringBuilder calleLinea = new StringBuilder();
+        if (tiene(calle)) calleLinea.append(calle.trim());
+        if (tiene(numeroExterior)) calleLinea.append(calleLinea.isEmpty() ? "" : " ").append(numeroExterior.trim());
+        if (tiene(numeroInterior)) calleLinea.append(calleLinea.isEmpty() ? "" : " ").append("Int. ").append(numeroInterior.trim());
+        if (!calleLinea.isEmpty()) lineas.add(calleLinea.toString());
+        if (tiene(colonia)) lineas.add("Col. " + colonia.trim());
+        if (tiene(codigoPostal)) lineas.add("C.P. " + codigoPostal.trim());
+        if (tiene(municipio)) lineas.add(municipio.trim());
+        if (tiene(estado)) lineas.add(estado.trim());
+        if (tiene(pais)) lineas.add(pais.trim());
+        return lineas;
+    }
+
     /** Version recortada para la columna de texto libre `direccion` (250/300 caracteres). */
     public String formatear(int max) {
         String s = formatear();

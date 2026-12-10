@@ -44,6 +44,25 @@ public class Compra {
     @Column(length = 500)
     private String notas;
 
+    /** Como se pago la compra (para reportes/rentabilidad). EFECTIVO o TRANSFERENCIA (TARJETA opcional). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "metodo_pago", length = 20)
+    private MetodoPago metodoPago;
+
+    /** Solo cuando metodoPago=EFECTIVO: true = el dinero salio de una caja (afecta su corte);
+     * false = dinero propio/externo (no afecta caja, pero si cuenta como gasto en reportes). */
+    @Column(name = "efectivo_de_caja")
+    private Boolean efectivoDeCaja;
+
+    /** Caja de la que salio el efectivo (solo si efectivoDeCaja=true). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "caja_id")
+    private CajaRegistradora caja;
+
+    /** Cuando se recibio el stock (ver CompraService#recibir). */
+    @Column(name = "recibida_en")
+    private LocalDateTime recibidaEn;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 

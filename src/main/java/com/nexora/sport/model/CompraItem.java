@@ -24,6 +24,12 @@ public class CompraItem {
     @JoinColumn(name = "articulo_id")
     private ArticuloInventario articulo;
 
+    /** Sucursal a la que entra la cantidad de esta linea (una compra puede repartir entre varias).
+     * Nullable por compatibilidad con compras anteriores al reparto por sucursal. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "sucursal_id")
+    private Sucursal sucursal;
+
     @Column(nullable = false, length = 200)
     private String descripcion;
 

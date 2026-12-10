@@ -269,6 +269,11 @@ public class AsistenciaService {
         opciones.sort(Comparator.comparing((OpcionesAsistenciaDto.Opcion o) -> !(o.horarioFijo() || o.reservada())));
         // El acceso libre no tiene clase ni instructor: un instructor acotado solo pasa lista a sus clases.
         if (alcance.instructor() == null) {
+            // Disciplinas con una clase EN CURSO ahora: su area esta ocupada, se cierra su acceso libre.
+            java.util.Set<Long> disciplinasEnClaseAhora = clasesHoy.stream()
+                    .filter(c -> claseEnCurso(c, ahora))
+                    .map(c -> c.getDisciplina().getId())
+                    .collect(java.util.stream.Collectors.toSet());
             for (Disciplina d : disciplinaRepository.findByCentroIdAndActivoTrue(centroId)) {
                 if (!d.permiteAccesoLibre()) continue;
                 // En disciplinas mixtas, los planes "por clases" no dan acceso libre.
@@ -278,6 +283,10 @@ public class AsistenciaService {
                 boolean ya = deHoy.stream().anyMatch(a -> a.getClase() == null && a.getDisciplina() != null
                         && a.getDisciplina().getId().equals(d.getId()));
                 OpcionesAsistenciaDto.Opcion o = opcionLibre(d, pagan, saldos, ya, bloqueaAdeudo);
+                // Mientras haya clase de esa disciplina, el acceso libre a ella queda cerrado.
+                if (o.bloqueo() == null && disciplinasEnClaseAhora.contains(d.getId())) {
+                    o = conBloqueo(o, "En este momento hay clase de " + d.getNombre() + ". El acceso libre es fuera del horario de clases.");
+                }
                 if (o.bloqueo() == null && !d.accesoLibreAbiertoA(ahora)) {
                     o = conBloqueo(o, "El acceso libre a " + d.getNombre() + " es de " + d.horarioAccesoLibre());
                 }
@@ -326,6 +335,10 @@ public class AsistenciaService {
                         : null;
         if (clase == null && disciplina != null && !disciplina.permiteAccesoLibre()) {
             throw new IllegalStateException(disciplina.getNombre() + " es por clases: elige a qué clase de hoy entra");
+        }
+        if (clase == null && disciplina != null && hayClaseEnCurso(alcance, disciplina, LocalTime.now())) {
+            throw new IllegalStateException("En este momento hay clase de " + disciplina.getNombre()
+                    + ". El acceso libre es fuera del horario de clases.");
         }
         if (clase == null && disciplina != null && !disciplina.accesoLibreAbiertoA(LocalTime.now())) {
             throw new IllegalStateException("El acceso libre a " + disciplina.getNombre() + " es de " + disciplina.horarioAccesoLibre());
@@ -564,6 +577,18 @@ public class AsistenciaService {
 
     private static boolean enHorario(Clase c, LocalTime ahora) {
         return !ahora.isBefore(c.getHoraInicio().minusMinutes(MINUTOS_ANTES_DE_CLASE)) && !ahora.isAfter(c.getHoraFin());
+    }
+
+    /** Clase en curso AHORA (estricto, sin el margen previo de enHorario): se usa para cerrar el
+     * acceso libre a esa disciplina mientras el area esta ocupada por una clase. */
+    private static boolean claseEnCurso(Clase c, LocalTime ahora) {
+        return !ahora.isBefore(c.getHoraInicio()) && ahora.isBefore(c.getHoraFin());
+    }
+
+    /** True si hoy hay una clase de esa disciplina en curso ahora mismo dentro del alcance (sucursal). */
+    private boolean hayClaseEnCurso(Alcance alcance, Disciplina disciplina, LocalTime ahora) {
+        return clasesDeHoy(alcance).stream()
+                .anyMatch(c -> c.getDisciplina().getId().equals(disciplina.getId()) && claseEnCurso(c, ahora));
     }
 
     private static DiaSemana diaDeHoy() {

@@ -36,9 +36,23 @@ public class CompraController {
         return ApiResponse.ok("Compra registrada", compraService.crear(actor, request));
     }
 
+    /** Cajas del centro con un corte abierto, para elegir de cual sale el efectivo de la compra. */
+    @GetMapping("/cajas-con-corte")
+    public ApiResponse<java.util.List<CompraService.CajaConCorteDto>> cajasConCorte(@AuthenticationPrincipal Usuario actor) {
+        return ApiResponse.ok(compraService.cajasConCorteAbierto(actor));
+    }
+
+    /** Recibe la compra: aplica a cada sucursal la cantidad definida y actualiza el inventario. */
+    @PostMapping("/{id}/recibir")
+    public ApiResponse<CompraDto> recibir(@PathVariable Long id, @AuthenticationPrincipal Usuario actor) {
+        return ApiResponse.ok("Compra recibida: se actualizo el inventario de cada sucursal",
+                compraService.recibir(id, actor));
+    }
+
+    /** Alias anterior (compatibilidad): equivale a recibir. */
     @PostMapping("/{id}/marcar-realizada")
     public ApiResponse<CompraDto> marcarRealizada(@PathVariable Long id, @AuthenticationPrincipal Usuario actor) {
-        return ApiResponse.ok("Compra marcada como realizada; se actualizo el inventario y la caja",
+        return ApiResponse.ok("Compra recibida: se actualizo el inventario de cada sucursal",
                 compraService.marcarRealizada(id, actor));
     }
 }

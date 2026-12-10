@@ -45,6 +45,8 @@ public record CentroRequest(
         @Min(value = 1, message = "Debe ser al menos 1 día") @Max(value = 365, message = "Máximo 365 días") Integer creditoInteresDeudaDias,
         /** Solo SUPER_ADMIN. */
         Boolean apartadosPagoTarjeta,
+        /** Maximo de sucursales activas del centro (plan contratado). Solo SUPER_ADMIN; null = sin limite. */
+        @Min(value = 1, message = "El límite de sucursales debe ser al menos 1") Integer limiteSucursales,
         /** Cuenta para anticipos por transferencia; solo el Dueño. null = no cambia nada de ella. */
         @Valid DatosTransferenciaDto transferencia
 ) {}

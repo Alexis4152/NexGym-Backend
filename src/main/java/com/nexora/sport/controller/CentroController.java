@@ -42,6 +42,7 @@ public class CentroController {
                                   boolean creditosActivo, java.math.BigDecimal creditoLimiteAlumno,
                                   boolean apartadosPagoTarjeta, String colorPrimario,
                                   boolean catalogoPublicoActivo, String slugPublico,
+                                  Integer limiteSucursales,
                                   com.nexora.sport.dto.DatosTransferenciaDto transferencia) {}
 
     /**
@@ -76,7 +77,7 @@ public class CentroController {
         }
         return ApiResponse.ok(new CentroActualDto(c.id(), c.nombre(), c.logoUrl(), sucursalId, sucursalNombre,
                 c.creditosActivo(), c.creditoLimiteAlumno(), c.apartadosPagoTarjeta(), c.colorPrimario(),
-                c.catalogoPublicoActivo(), c.slugPublico(), c.transferencia()));
+                c.catalogoPublicoActivo(), c.slugPublico(), c.limiteSucursales(), c.transferencia()));
     }
 
     @GetMapping
@@ -112,6 +113,16 @@ public class CentroController {
     public ApiResponse<CentroDto> actualizar(@AuthenticationPrincipal Usuario actor, @PathVariable Long id, @Valid @RequestBody CentroRequest request) {
         assertPuedeAdministrar(actor, id);
         return ApiResponse.ok("Centro actualizado", centroService.actualizar(actor, id, request));
+    }
+
+    /** Tope de sucursales del centro (plan contratado). Solo SUPER_ADMIN; null = sin limite. */
+    public record LimiteSucursalesRequest(
+            @jakarta.validation.constraints.Min(value = 1, message = "El límite debe ser al menos 1") Integer limiteSucursales) {}
+
+    @PutMapping("/{id}/limite-sucursales")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ApiResponse<CentroDto> fijarLimiteSucursales(@PathVariable Long id, @Valid @RequestBody LimiteSucursalesRequest req) {
+        return ApiResponse.ok("Límite de sucursales actualizado", centroService.fijarLimiteSucursales(id, req.limiteSucursales()));
     }
 
     @PostMapping("/{id}/logo")

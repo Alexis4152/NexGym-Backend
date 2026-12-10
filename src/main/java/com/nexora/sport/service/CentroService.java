@@ -79,6 +79,7 @@ public class CentroService {
         aplicar(centro, request);
         // crear() esta restringido a SUPER_ADMIN en el controller, asi que aqui se aplica directo.
         centro.setHoraCierreAutomaticoCorte(request.horaCierreAutomaticoCorte());
+        centro.setLimiteSucursales(request.limiteSucursales());
         centro = centroRepository.save(centro);
         rolService.seedRolesPorDefecto(centro);
         cajaService.seedCategoriasPorDefecto(centro);
@@ -100,10 +101,19 @@ public class CentroService {
         validarCambioDeCreditos(actor, centro, request);
         aplicarPagosEnLinea(actor, centro, request);
         aplicarHoraCierreAutomatico(actor, centro, request);
+        aplicarLimiteSucursales(actor, centro, request);
         aplicar(centro, request);
         centro = centroRepository.save(centro);
         sucursalService.heredarDomicilioDelCentro(centro);
         return toDto(centro);
+    }
+
+    /** Fija (o quita, con null) el tope de sucursales del centro. Endpoint exclusivo del SUPER_ADMIN. */
+    @Transactional
+    public CentroDto fijarLimiteSucursales(Long id, Integer limite) {
+        Centro centro = buscar(id);
+        centro.setLimiteSucursales(limite);
+        return toDto(centroRepository.save(centro));
     }
 
     @Transactional
@@ -180,6 +190,15 @@ public class CentroService {
             throw new IllegalStateException("Solo el super administrador puede configurar el cierre automatico del corte");
         }
         centro.setHoraCierreAutomaticoCorte(request.horaCierreAutomaticoCorte());
+    }
+
+    /** El limite de sucursales (plan contratado) solo lo asigna el SUPER_ADMIN; null = sin limite.
+     * Si lo manda alguien mas (p. ej. el Dueño guardando su configuracion, cuyo formulario no incluye
+     * este campo) se ignora sin error para no romper el guardado del resto del centro. */
+    private void aplicarLimiteSucursales(Usuario actor, Centro centro, CentroRequest request) {
+        if (java.util.Objects.equals(centro.getLimiteSucursales(), request.limiteSucursales())) return;
+        if (!tenantScope.isSuperAdmin(actor)) return;
+        centro.setLimiteSucursales(request.limiteSucursales());
     }
 
     /** Tarjeta: solo SUPER_ADMIN. Cuenta para transferencias: solo el Dueño (es a donde llega el dinero). */
@@ -259,6 +278,7 @@ public class CentroService {
                 c.getHoraCierreAutomaticoCorte(), c.isConteoCiego(), c.isOperaDomingos(),
                 c.isCreditosActivo(), c.getCreditoLimiteAlumno(),
                 c.getCreditoInteresVenta(), c.getCreditoInteresDeuda(), c.getCreditoInteresDeudaDias(),
-                c.isApartadosPagoTarjeta(), com.nexora.sport.dto.DatosTransferenciaDto.de(c));
+                c.isApartadosPagoTarjeta(), c.getLimiteSucursales(), sucursalService.contarActivas(c.getId()),
+                com.nexora.sport.dto.DatosTransferenciaDto.de(c));
     }
 }

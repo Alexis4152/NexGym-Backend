@@ -13,7 +13,12 @@ public record CompraDto(
         LocalDate fechaRealizada,
         BigDecimal total,
         String notas,
+        String metodoPago,
+        Boolean efectivoDeCaja,
+        Long cajaId,
+        String cajaNombre,
         List<CompraItemDto> items
 ) {
-    public record CompraItemDto(Long id, Long articuloId, String descripcion, int cantidad, BigDecimal costoUnitario) {}
+    public record CompraItemDto(Long id, Long articuloId, Long sucursalId, String sucursalNombre,
+                                String descripcion, int cantidad, BigDecimal costoUnitario) {}
 }

@@ -83,10 +83,29 @@ public class SucursalService {
     @Transactional
     public SucursalDto crear(Usuario actor, SucursalRequest request) {
         assertPuedeAdministrarSucursales(actor);
+        Long centroId = tenantScope.scopeId(actor);
+        Centro centro = centroRepository.findById(centroId)
+                .orElseThrow(() -> new ResourceNotFoundException("Centro no encontrado"));
+        // El tope del plan contratado solo aplica al Dueño; el SUPER_ADMIN no tiene limite.
+        if (!tenantScope.isSuperAdmin(actor) && centro.getLimiteSucursales() != null) {
+            long activas = sucursalRepository.countByCentroIdAndActivoTrue(centroId);
+            if (activas >= centro.getLimiteSucursales()) {
+                int max = centro.getLimiteSucursales();
+                throw new IllegalStateException("Tu plan contratado permite hasta " + max + " sucursal"
+                        + (max == 1 ? "" : "es") + " y ya tienes " + activas
+                        + ". Para agregar más, pide al administrador de la plataforma que amplíe tu plan.");
+            }
+        }
         Sucursal s = new Sucursal();
-        s.setCentro(centroRepository.getReferenceById(tenantScope.scopeId(actor)));
+        s.setCentro(centro);
         aplicar(s, request);
         return toDto(sucursalRepository.save(s));
+    }
+
+    /** Cuantas sucursales activas tiene el centro (para mostrar el uso del plan "usadas de maximo"). */
+    @Transactional(readOnly = true)
+    public long contarActivas(Long centroId) {
+        return sucursalRepository.countByCentroIdAndActivoTrue(centroId);
     }
 
     @Transactional
