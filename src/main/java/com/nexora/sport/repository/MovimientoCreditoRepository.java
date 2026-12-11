@@ -26,6 +26,12 @@ public interface MovimientoCreditoRepository extends JpaRepository<MovimientoCre
            "having sum(case when m.tipo = com.nexora.sport.model.TipoMovimientoCredito.ABONO then -m.monto else m.monto end) > 0")
     List<Long> alumnosConInteresPorDeuda();
 
+    /** Alumnos con algun cargo de credito a plazo (centros con el regimen activo): para correr mora y bloqueo. */
+    @Query("select distinct m.alumno.id from MovimientoCredito m where m.cancelado = false " +
+           "and m.centro.creditoPlazosActivo = true and m.tipo = com.nexora.sport.model.TipoMovimientoCredito.CARGO " +
+           "and m.venceEl is not null")
+    List<Long> alumnosConCreditoPlazo();
+
     List<MovimientoCredito> findByVentaIdAndCanceladoFalse(Long ventaId);
 
     List<MovimientoCredito> findByPagoMembresiaIdAndCanceladoFalse(Long pagoMembresiaId);

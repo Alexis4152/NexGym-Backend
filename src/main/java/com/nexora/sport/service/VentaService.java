@@ -213,6 +213,10 @@ public class VentaService {
             if (!articulo.isVendible()) {
                 throw new IllegalStateException("Articulo no marcado como vendible: " + articulo.getNombre());
             }
+            // Credito a plazo: solo se puede dar credito de los productos que el centro marco elegibles.
+            if (esCredito && venta.getCentro().isCreditoPlazosActivo() && !venta.getCentro().articuloElegibleCredito(articulo)) {
+                throw new IllegalStateException("Este producto no está habilitado para crédito: " + articulo.getNombre());
+            }
             if (articulo.getStock() < ir.cantidad()) {
                 throw new IllegalStateException("Stock insuficiente para " + articulo.getNombre() + " (disponible: " + articulo.getStock() + ")");
             }
@@ -385,7 +389,13 @@ public class VentaService {
 
         BigDecimal subtotal = BigDecimal.ZERO;
         BigDecimal descuentoTotal = BigDecimal.ZERO;
+        boolean esCredito = MetodoPago.CREDITO.name().equals(request.metodoPago());
         for (ApartadoItem ai : apartado.getItems()) {
+            // Credito a plazo: solo se puede dar credito de los productos que el centro marco elegibles.
+            if (esCredito && venta.getCentro().isCreditoPlazosActivo() && ai.getArticulo() != null
+                    && !venta.getCentro().articuloElegibleCredito(ai.getArticulo())) {
+                throw new IllegalStateException("Este producto no está habilitado para crédito: " + ai.getArticuloNombre());
+            }
             VentaItem item = new VentaItem();
             item.setVenta(venta);
             item.setArticulo(ai.getArticulo());

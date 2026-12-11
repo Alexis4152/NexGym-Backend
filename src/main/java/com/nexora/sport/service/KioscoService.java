@@ -69,6 +69,7 @@ public class KioscoService {
     private final DispositivoAccesoRepository dispositivoRepository;
     private final CentroRepository centroRepository;
     private final SucursalRepository sucursalRepository;
+    private final CreditoService creditoService;
     private final TenantScope tenantScope;
     private final TransactionTemplate tx;
 
@@ -78,7 +79,7 @@ public class KioscoService {
                          AsistenciaRepository asistenciaRepository, InscripcionClaseRepository inscripcionRepository,
                          EventoAccesoRepository eventoRepository, DispositivoAccesoRepository dispositivoRepository,
                          CentroRepository centroRepository, SucursalRepository sucursalRepository,
-                         TenantScope tenantScope, PlatformTransactionManager transactionManager) {
+                         CreditoService creditoService, TenantScope tenantScope, PlatformTransactionManager transactionManager) {
         this.dispositivoService = dispositivoService;
         this.asistenciaService = asistenciaService;
         this.alumnoRepository = alumnoRepository;
@@ -91,6 +92,7 @@ public class KioscoService {
         this.dispositivoRepository = dispositivoRepository;
         this.centroRepository = centroRepository;
         this.sucursalRepository = sucursalRepository;
+        this.creditoService = creditoService;
         this.tenantScope = tenantScope;
         this.tx = new TransactionTemplate(transactionManager);
     }
@@ -266,6 +268,11 @@ public class KioscoService {
                     : "Te " + (a.clasesRestantes() == 1 ? "queda 1 clase" : "quedan " + a.clasesRestantes() + " clases") + " en tu membresía.";
         } else {
             indicacion = null;
+        }
+        // Credito a plazo vencido: aviso NO bloqueante (el acceso ya se registro), pasa a administracion.
+        if (creditoService.tieneAvisoCreditoVencido(plan.alumnoId())) {
+            String aviso = "Tienes un crédito vencido: pasa con el administrador para revisar tu situación.";
+            indicacion = indicacion == null ? aviso : indicacion + " " + aviso;
         }
         return new ResultadoDto(fueraDeHorario ? ResultadoAcceso.ENTRADA_FUERA_HORARIO.name() : ResultadoAcceso.ENTRADA.name(),
                 fueraDeHorario ? NIVEL_ADVERTENCIA : NIVEL_EXITO,

@@ -62,6 +62,12 @@ public class CreditoController {
                 creditoService.autorizar(actor, alumnoId, request.autorizado()));
     }
 
+    /** Reactivar el credito de un alumno bloqueado por el tope del credito a plazo (solo el dueño). */
+    @PostMapping("/alumnos/{alumnoId}/reactivar-plazos")
+    public ApiResponse<CuentaDto> desbloquearPlazos(@AuthenticationPrincipal Usuario actor, @PathVariable Long alumnoId) {
+        return ApiResponse.ok("Crédito reactivado", creditoService.desbloquearPlazos(actor, alumnoId));
+    }
+
     @PostMapping("/alumnos/{alumnoId}/abonos")
     public ApiResponse<MovimientoDto> abonar(@AuthenticationPrincipal Usuario actor, @PathVariable Long alumnoId,
                                              @Valid @RequestBody AbonoRequest request) {

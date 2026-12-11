@@ -7,6 +7,8 @@ import lombok.Setter;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Un centro deportivo / gimnasio: la frontera de tenant de todo el sistema. */
 @Entity
@@ -186,6 +188,61 @@ public class Centro {
     @Column(name = "credito_interes_deuda_desde")
     private LocalDateTime creditoInteresDeudaDesde;
 
+    // ---- Credito a plazo (regimen aparte del limite/intereses; conviven) ----
+
+    /** Toggle del regimen de credito a plazo: membresias con plazo de meses + mora semanal, y
+     *  productos a liquidar cada viernes. Apagado = solo el fiado clasico (limite/intereses). */
+    @Column(name = "credito_plazos_activo", nullable = false, columnDefinition = "boolean default false")
+    private boolean creditoPlazosActivo = false;
+
+    /** Mora que se suma por cada semana vencida de una membresia a credito (default $50). */
+    @Column(name = "credito_mora_semanal", precision = 10, scale = 2, columnDefinition = "numeric(10,2) default 50")
+    private BigDecimal creditoMoraSemanal = new BigDecimal("50.00");
+
+    /** Meses de plazo de una membresia a credito antes de que empiece la mora semanal (default 1). */
+    @Column(name = "credito_membresia_plazo_meses", columnDefinition = "integer default 1")
+    private Integer creditoMembresiaPlazoMeses = 1;
+
+    /** Tope de meses: al pasarlo, se bloquea otorgarle credito (membresia y producto) (default 2). */
+    @Column(name = "credito_membresia_plazo_max_meses", columnDefinition = "integer default 2")
+    private Integer creditoMembresiaPlazoMaxMeses = 2;
+
+    /** Atajo "todos": si true, todos los planes/articulos vendibles son elegibles a credito a plazo
+     *  y la lista explicita se ignora. Si false y la lista esta vacia = ninguno. */
+    @Column(name = "credito_plazos_todos_planes", nullable = false, columnDefinition = "boolean default false")
+    private boolean creditoPlazosTodosPlanes = false;
+
+    @Column(name = "credito_plazos_todos_articulos", nullable = false, columnDefinition = "boolean default false")
+    private boolean creditoPlazosTodosArticulos = false;
+
+    /** Planes de membresia elegibles para credito a plazo (si no esta el atajo "todos"). */
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(name = "centro_credito_planes",
+            joinColumns = @JoinColumn(name = "centro_id"),
+            inverseJoinColumns = @JoinColumn(name = "plan_id"))
+    private Set<MembresiaPlan> creditoPlanes = new HashSet<>();
+
+    /** Articulos (productos vendibles) elegibles para credito a plazo (si no esta el atajo "todos"). */
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(name = "centro_credito_articulos",
+            joinColumns = @JoinColumn(name = "centro_id"),
+            inverseJoinColumns = @JoinColumn(name = "articulo_id"))
+    private Set<ArticuloInventario> creditoArticulos = new HashSet<>();
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
+
+    /** Si este centro aplica el regimen de credito a plazo a ese plan. */
+    public boolean planElegibleCredito(MembresiaPlan plan) {
+        if (!creditoPlazosActivo || plan == null) return false;
+        if (creditoPlazosTodosPlanes) return true;
+        return creditoPlanes.stream().anyMatch(p -> p.getId().equals(plan.getId()));
+    }
+
+    /** Si este centro aplica el regimen de credito a plazo a ese articulo. */
+    public boolean articuloElegibleCredito(ArticuloInventario articulo) {
+        if (!creditoPlazosActivo || articulo == null) return false;
+        if (creditoPlazosTodosArticulos) return true;
+        return creditoArticulos.stream().anyMatch(a -> a.getId().equals(articulo.getId()));
+    }
 }

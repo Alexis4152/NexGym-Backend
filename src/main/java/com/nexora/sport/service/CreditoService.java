@@ -11,6 +11,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.text.NumberFormat;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
@@ -30,6 +32,9 @@ import java.util.Locale;
  */
 @Service
 public class CreditoService {
+
+    /** Para que las reglas de credito a plazo sepan si el credito es de un producto o de una membresia. */
+    public enum TipoCredito { PRODUCTO, MEMBRESIA }
 
     private static final NumberFormat MONEDA = NumberFormat.getCurrencyInstance(new Locale("es", "MX"));
 
@@ -67,6 +72,7 @@ public class CreditoService {
         exigirAlguno(actor, Permiso.CREDITOS_OTORGAR, Permiso.CREDITOS_COBRAR, Permiso.CREDITOS_VER);
         Alumno alumno = bloqueoFilas.bloquear(Alumno.class, alumnoPorQr(centro, qr).getId(), "Alumno no encontrado");
         cargarIntereses(centro, alumno);
+        cargarMora(centro, alumno);
         return cuenta(centro, alumno);
     }
 
@@ -99,6 +105,7 @@ public class CreditoService {
         exigirAlguno(actor, Permiso.CREDITOS_OTORGAR);
         Alumno alumno = bloqueoFilas.bloquear(Alumno.class, alumnoVigente(centro, alumnoId).getId(), "Alumno no encontrado");
         cargarIntereses(centro, alumno);
+        cargarMora(centro, alumno);
         return cuenta(centro, alumno);
     }
 
@@ -139,6 +146,11 @@ public class CreditoService {
      */
     public Alumno validarVenta(Usuario actor, String qr, Long alumnoId, Boolean identificacionValidada,
                                BigDecimal total, BigDecimal abono) {
+        return validarVenta(actor, qr, alumnoId, identificacionValidada, total, abono, TipoCredito.PRODUCTO);
+    }
+
+    public Alumno validarVenta(Usuario actor, String qr, Long alumnoId, Boolean identificacionValidada,
+                               BigDecimal total, BigDecimal abono, TipoCredito tipoCredito) {
         Centro centro = centroConModulo(actor);
         if (!PermisoEvaluator.tiene(actor, Permiso.CREDITOS_OTORGAR)) {
             throw new IllegalStateException("No tienes permiso para vender a crédito");
@@ -159,15 +171,22 @@ public class CreditoService {
         }
         Alumno alumno = bloqueoFilas.bloquear(Alumno.class, encontrado.getId(), "Alumno no encontrado");
         cargarIntereses(centro, alumno);
+        cargarMora(centro, alumno);
         // En orden: 1) que el dueño le haya dado credito, 2) que no haya llegado a su limite.
         BigDecimal saldo = movimientoRepository.saldo(alumno.getId());
-        Bloqueo bloqueo = bloqueo(centro, alumno, saldo);
+        Bloqueo bloqueo = bloqueo(centro, alumno, saldo, tipoCredito,
+                centro.isCreditoPlazosActivo() ? movimientosDe(alumno) : null);
         if (bloqueo != null) throw new IllegalStateException(bloqueo.mensaje());
         BigDecimal deja = abono != null ? abono : BigDecimal.ZERO;
         if (deja.signum() < 0 || deja.compareTo(total) > 0) {
             throw new IllegalArgumentException("Lo que deja no puede ser mayor al total de la venta");
         }
         BigDecimal aCredito = total.subtract(deja);
+        // Credito a plazo de producto: en viernes solo se otorga si se liquida ese mismo dia.
+        if (tipoCredito == TipoCredito.PRODUCTO && centro.isCreditoPlazosActivo()
+                && LocalDate.now().getDayOfWeek() == DayOfWeek.FRIDAY && aCredito.signum() > 0) {
+            throw new IllegalStateException("En viernes el crédito de productos debe liquidarse hoy mismo: pide que deje el total o cóbralo de contado.");
+        }
         BigDecimal deudaFinal = saldo.add(aCredito).add(interesDeVenta(centro, aCredito));
         BigDecimal limite = centro.getCreditoLimiteAlumno();
         if (limite != null && deudaFinal.compareTo(limite) > 0) {
@@ -184,6 +203,7 @@ public class CreditoService {
         cargo.setVentaId(venta.getId());
         cargo.setNota("Venta #" + venta.getId() + (Boolean.TRUE.equals(venta.getCreditoConIdentificacion())
                 ? " · sin QR: validó su identificación oficial quien registró la venta" : ""));
+        if (venta.getCentro().isCreditoPlazosActivo()) cargo.setVenceEl(proximoViernes(LocalDate.now()));
         movimientoRepository.save(cargo);
         if (venta.getCreditoInteres() != null && venta.getCreditoInteres().signum() > 0) {
             MovimientoCredito interes = nuevo(venta.getCentro(), alumno, TipoMovimientoCredito.INTERES, venta.getCreditoInteres(), actor);
@@ -221,6 +241,14 @@ public class CreditoService {
         MovimientoCredito cargo = nuevo(centro, alumno, TipoMovimientoCredito.CARGO, pago.getMonto(), actor);
         cargo.setPagoMembresiaId(pago.getId());
         cargo.setNota(conIdentificacion ? concepto + " · sin QR: validó su identificación oficial quien la registró" : concepto);
+        MembresiaPlan plan = pago.getMembresia() != null ? pago.getMembresia().getPlan() : null;
+        if (centro.isCreditoPlazosActivo() && centro.planElegibleCredito(plan)) {
+            LocalDate hoy = LocalDate.now();
+            int plazo = centro.getCreditoMembresiaPlazoMeses() != null ? centro.getCreditoMembresiaPlazoMeses() : 1;
+            int max = centro.getCreditoMembresiaPlazoMaxMeses() != null ? centro.getCreditoMembresiaPlazoMaxMeses() : 2;
+            cargo.setVenceEl(hoy.plusMonths(plazo));
+            cargo.setLimiteEl(hoy.plusMonths(max));
+        }
         movimientoRepository.save(cargo);
         BigDecimal interes = interesDeVenta(centro, pago.getMonto());
         if (interes.signum() > 0) {
@@ -247,6 +275,7 @@ public class CreditoService {
         }
         Alumno alumno = bloqueoFilas.bloquear(Alumno.class, alumnoDelCentro(centro, alumnoId).getId(), "Alumno no encontrado");
         cargarIntereses(centro, alumno);
+        cargarMora(centro, alumno);
         BigDecimal saldo = movimientoRepository.saldo(alumno.getId());
         if (saldo.signum() <= 0) throw new IllegalStateException(alumno.getNombre() + " no tiene deuda pendiente");
         if (req.monto().compareTo(saldo) > 0) {
@@ -316,6 +345,54 @@ public class CreditoService {
     }
 
     /**
+     * Reactiva el credito de un alumno bloqueado por el tope del credito a plazo ("pagar y pasar a
+     * administracion": el dueño decide). Apaga el bloqueo y retira el plazo de los cargos vencidos
+     * (su deuda sigue viva, pero ya no vuelve a bloquear ni a generar mora). Solo el dueño / quien
+     * tenga CREDITOS_AUTORIZAR.
+     */
+    @Transactional
+    public CuentaDto desbloquearPlazos(Usuario actor, Long alumnoId) {
+        Centro centro = centroConModulo(actor);
+        if (!PermisoEvaluator.tiene(actor, Permiso.CREDITOS_AUTORIZAR)) {
+            throw new IllegalStateException("No tienes permiso para reactivar el crédito de un alumno");
+        }
+        Alumno alumno = bloqueoFilas.bloquear(Alumno.class, alumnoDelCentro(centro, alumnoId).getId(), "Alumno no encontrado");
+        alumno.setCreditoBloqueadoPlazos(false);
+        alumno.setCreditoBloqueadoPlazosEn(null);
+        alumno.setCreditoBloqueadoPlazosMotivo(null);
+        alumnoRepository.save(alumno);
+        for (MovimientoCredito m : movimientosDe(alumno)) {
+            if (!m.isCancelado() && m.getTipo() == TipoMovimientoCredito.CARGO
+                    && (m.getVenceEl() != null || m.getLimiteEl() != null)) {
+                m.setVenceEl(null);
+                m.setLimiteEl(null);
+                movimientoRepository.save(m);
+            }
+        }
+        return cuenta(centro, alumno);
+    }
+
+    /**
+     * Para el check-in (kiosco): si el alumno tiene un credito a plazo vencido por el que debe pasar a
+     * administracion. NO bloquea el acceso; solo alimenta el aviso. Sin gate de permiso porque lo llama
+     * el kiosco publico; recibe el alumno ya cargado para no re-consultarlo.
+     */
+    @Transactional(readOnly = true)
+    public boolean tieneAvisoCreditoVencido(Long alumnoId) {
+        if (alumnoId == null) return false;
+        return alumnoRepository.findById(alumnoId).map(this::tieneAvisoCreditoVencido).orElse(false);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean tieneAvisoCreditoVencido(Alumno alumno) {
+        Centro centro = alumno != null ? alumno.getCentro() : null;
+        if (centro == null || !centro.isCreditoPlazosActivo()) return false;
+        if (alumno.isCreditoBloqueadoPlazos()) return true;
+        if (movimientoRepository.saldo(alumno.getId()).signum() <= 0) return false;
+        return MoraCredito.tieneProductoVencido(movimientosDe(alumno), LocalDate.now());
+    }
+
+    /**
      * Para dar credito el alumno debe tener los datos con que se valida su identificacion oficial
      * (INE): correo, telefono, foto y fecha de nacimiento. Si es menor de edad, ademas el nombre y
      * la fecha de nacimiento de su padre o tutor (cuyo telefono es el registrado). Es el respaldo
@@ -350,10 +427,17 @@ public class CreditoService {
         return movimientoRepository.alumnosConInteresPorDeuda();
     }
 
+    /** Alumnos con credito a plazo pendiente: para que el job les corra la mora semanal y el bloqueo. */
+    @Transactional(readOnly = true)
+    public List<Long> alumnosConCreditoPlazo() {
+        return movimientoRepository.alumnosConCreditoPlazo();
+    }
+
     @Transactional
     public void actualizarIntereses(Long alumnoId) {
         Alumno alumno = bloqueoFilas.bloquear(Alumno.class, alumnoId, "Alumno no encontrado");
         cargarIntereses(alumno.getCentro(), alumno);
+        cargarMora(alumno.getCentro(), alumno);
     }
 
     /** Carga los intereses por deuda ya cumplidos. El alumno debe venir bloqueado (para no cargarlos dos veces). */
@@ -375,15 +459,67 @@ public class CreditoService {
         }
     }
 
+    /**
+     * Mora semanal del credito a plazo: por cada membresia a credito vencida carga el extra fijo por
+     * cada semana cumplida (hasta el tope), y si paso el tope de meses enciende el bloqueo del credito.
+     * El alumno debe venir bloqueado (para no cargar dos veces la misma semana).
+     */
+    private void cargarMora(Centro centro, Alumno alumno) {
+        if (!centro.isCreditoPlazosActivo()) return;
+        List<MovimientoCredito> movimientos = movimientosDe(alumno);
+        LocalDate hoy = LocalDate.now();
+        for (MoraCredito.Cargo c : MoraCredito.pendientes(movimientos, centro.getCreditoMoraSemanal(), hoy)) {
+            MovimientoCredito m = new MovimientoCredito();
+            m.setCentro(centro);
+            m.setAlumno(alumno);
+            m.setTipo(TipoMovimientoCredito.INTERES);
+            m.setMora(true);
+            m.setPagoMembresiaId(c.pagoMembresiaId());
+            m.setMonto(c.monto());
+            m.setCreatedAt(c.fecha().atStartOfDay());
+            m.setNota("Mora semanal del crédito a plazo: " + MONEDA.format(c.monto()));
+            movimientoRepository.save(m);
+        }
+        // Al pasar el tope de meses con la membresia sin liquidar, se bloquea otorgar credito hasta que el dueño lo reactive.
+        if (!alumno.isCreditoBloqueadoPlazos() && movimientoRepository.saldo(alumno.getId()).signum() > 0
+                && MoraCredito.pasoElTope(movimientos, hoy)) {
+            alumno.setCreditoBloqueadoPlazos(true);
+            alumno.setCreditoBloqueadoPlazosEn(LocalDateTime.now());
+            alumno.setCreditoBloqueadoPlazosMotivo("Membresía a crédito que pasó el plazo máximo sin liquidarse");
+            alumnoRepository.save(alumno);
+        }
+    }
+
+    private List<MovimientoCredito> movimientosDe(Alumno alumno) {
+        return movimientoRepository.findByAlumnoIdOrderByCreatedAtAscIdAsc(alumno.getId());
+    }
+
+    /** El viernes de la semana (hoy si ya es viernes), para el credito a plazo de productos. */
+    static LocalDate proximoViernes(LocalDate hoy) {
+        int faltan = (DayOfWeek.FRIDAY.getValue() - hoy.getDayOfWeek().getValue() + 7) % 7;
+        return hoy.plusDays(faltan);
+    }
+
     private record Bloqueo(String codigo, String mensaje) {}
 
-    /** Por que no se le puede vender a credito; null si se puede. */
-    private Bloqueo bloqueo(Centro centro, Alumno alumno, BigDecimal saldo) {
+    /** Por que no se le puede vender a credito; null si se puede. {@code tipo} null = consulta general. */
+    private Bloqueo bloqueo(Centro centro, Alumno alumno, BigDecimal saldo, TipoCredito tipo, List<MovimientoCredito> movimientos) {
         if (!alumno.isCreditoAutorizado()) {
             return new Bloqueo("NO_AUTORIZADO", alumno.getNombre() + " no tiene crédito autorizado. Pídele que se acerque al administrador.");
         }
         if (alumno.getEstado() != EstadoAlumno.ACTIVO) {
             return new Bloqueo("INACTIVO", alumno.getNombre() + " no está activo: no se le puede dar crédito");
+        }
+        // Credito a plazo: el tope de meses de una membresia bloquea cualquier credito hasta que el dueño lo reactive.
+        if (centro.isCreditoPlazosActivo() && alumno.isCreditoBloqueadoPlazos()) {
+            return new Bloqueo("PLAZOS_TOPE", alumno.getNombre() + " llegó al plazo máximo de su crédito. Pasa a administración: "
+                    + "el dueño debe revisar su situación y reactivarle el crédito.");
+        }
+        // Credito a plazo: un producto vencido (paso su viernes) con saldo pendiente bloquea solo nuevo credito de productos.
+        if (centro.isCreditoPlazosActivo() && tipo == TipoCredito.PRODUCTO && movimientos != null && saldo.signum() > 0
+                && MoraCredito.tieneProductoVencido(movimientos, LocalDate.now())) {
+            return new Bloqueo("PLAZOS_PRODUCTO", alumno.getNombre() + " tiene un crédito de producto vencido (no se pagó el viernes). "
+                    + "Pasa a administración para revisar su situación antes de darle más crédito de productos.");
         }
         BigDecimal limite = centro.getCreditoLimiteAlumno();
         if (limite != null && saldo.compareTo(limite) >= 0) {
@@ -455,10 +591,13 @@ public class CreditoService {
         BigDecimal saldo = movimientoRepository.saldo(alumno.getId());
         BigDecimal limite = centro.getCreditoLimiteAlumno();
         BigDecimal disponible = limite != null ? limite.subtract(saldo).max(BigDecimal.ZERO) : null;
-        Bloqueo bloqueo = bloqueo(centro, alumno, saldo);
+        List<MovimientoCredito> movimientos = centro.isCreditoPlazosActivo() ? movimientosDe(alumno) : null;
+        boolean productoVencido = movimientos != null && saldo.signum() > 0 && MoraCredito.tieneProductoVencido(movimientos, LocalDate.now());
+        Bloqueo bloqueo = bloqueo(centro, alumno, saldo, null, movimientos);
         return new CuentaDto(alumno.getId(), alumno.getNombre(), alumno.getFotoUrl(), alumno.getEstado().name(), saldo, limite, disponible,
                 alumno.isCreditoAutorizado(), centro.getCreditoInteresVenta(), bloqueo != null ? bloqueo.codigo() : null,
-                bloqueo != null ? bloqueo.mensaje() : null);
+                bloqueo != null ? bloqueo.mensaje() : null,
+                centro.isCreditoPlazosActivo(), alumno.isCreditoBloqueadoPlazos(), productoVencido);
     }
 
     private Centro centroConModulo(Usuario actor) {
@@ -499,6 +638,7 @@ public class CreditoService {
                 m.getMetodoPago() != null ? m.getMetodoPago().name() : null, m.getMontoRecibido(), m.getCambio(),
                 m.getCorteCaja() != null ? m.getCorteCaja().getId() : null, m.getNota(),
                 m.getRegistradoPor() != null ? m.getRegistradoPor().getNombre() : null, m.getCreatedAt(), m.isCancelado(),
-                m.getCanceladoEn(), m.getCanceladoPor() != null ? m.getCanceladoPor().getNombre() : null, m.getMotivoCancelacion());
+                m.getCanceladoEn(), m.getCanceladoPor() != null ? m.getCanceladoPor().getNombre() : null, m.getMotivoCancelacion(),
+                m.getVenceEl(), m.isMora());
     }
 }

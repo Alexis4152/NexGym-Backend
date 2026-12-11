@@ -5,9 +5,13 @@ import com.nexora.sport.dto.CentroRequest;
 import com.nexora.sport.dto.DomicilioDto;
 import com.nexora.sport.exception.FieldConflictException;
 import com.nexora.sport.exception.ResourceNotFoundException;
+import com.nexora.sport.model.ArticuloInventario;
 import com.nexora.sport.model.Centro;
+import com.nexora.sport.model.MembresiaPlan;
 import com.nexora.sport.model.Usuario;
+import com.nexora.sport.repository.ArticuloInventarioRepository;
 import com.nexora.sport.repository.CentroRepository;
+import com.nexora.sport.repository.MembresiaPlanRepository;
 import com.nexora.sport.security.TenantScope;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,10 +35,13 @@ public class CentroService {
     private final FileStorageService fileStorageService;
     private final TenantScope tenantScope;
     private final CodigoPostalService codigoPostalService;
+    private final MembresiaPlanRepository membresiaPlanRepository;
+    private final ArticuloInventarioRepository articuloInventarioRepository;
 
     public CentroService(CentroRepository centroRepository, RolService rolService, CajaService cajaService,
                           SucursalService sucursalService, FileStorageService fileStorageService, TenantScope tenantScope,
-                          CodigoPostalService codigoPostalService) {
+                          CodigoPostalService codigoPostalService, MembresiaPlanRepository membresiaPlanRepository,
+                          ArticuloInventarioRepository articuloInventarioRepository) {
         this.codigoPostalService = codigoPostalService;
         this.centroRepository = centroRepository;
         this.rolService = rolService;
@@ -42,6 +49,8 @@ public class CentroService {
         this.sucursalService = sucursalService;
         this.fileStorageService = fileStorageService;
         this.tenantScope = tenantScope;
+        this.membresiaPlanRepository = membresiaPlanRepository;
+        this.articuloInventarioRepository = articuloInventarioRepository;
     }
 
     @Transactional(readOnly = true)
@@ -62,6 +71,15 @@ public class CentroService {
         if (actor.getCentro() != null) centros.add(actor.getCentro());
         if (tenantScope.isSupervisor(actor)) centros.addAll(actor.getCentrosAdicionales());
         return centros.stream().distinct().map(this::toDto).toList();
+    }
+
+    /** Articulos vendibles del centro, para elegir los elegibles a credito a plazo en la configuracion. */
+    @Transactional(readOnly = true)
+    public List<com.nexora.sport.dto.ArticuloVendibleDto> articulosVendibles(Long centroId) {
+        return articuloInventarioRepository.findByCentroIdAndVendibleTrueAndActivoTrueAndDeletedAtIsNull(centroId).stream()
+                .map(a -> new com.nexora.sport.dto.ArticuloVendibleDto(a.getId(), a.getNombre(),
+                        a.getSucursal() != null ? a.getSucursal().getNombre() : null))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -170,6 +188,7 @@ public class CentroService {
             centro.setCreditoInteresDeuda(interesDeuda);
             centro.setCreditoInteresDeudaDias(dias);
         }
+        aplicarCreditoPlazos(centro, request);
         if (request.operaDomingos() != null) centro.setOperaDomingos(request.operaDomingos());
 
         String slug = request.slugPublico();
@@ -180,6 +199,32 @@ public class CentroService {
             throw new FieldConflictException("slugPublico", "Ese enlace publico ya esta en uso");
         }
         centro.setSlugPublico(slug);
+    }
+
+    /** Credito a plazo (regimen aparte): toggle, mora, plazos y los planes/articulos elegibles (solo del centro). */
+    private void aplicarCreditoPlazos(Centro centro, CentroRequest request) {
+        if (request.creditoPlazosActivo() != null) centro.setCreditoPlazosActivo(request.creditoPlazosActivo());
+        if (request.creditoMoraSemanal() != null) centro.setCreditoMoraSemanal(request.creditoMoraSemanal());
+        if (request.creditoMembresiaPlazoMeses() != null) centro.setCreditoMembresiaPlazoMeses(request.creditoMembresiaPlazoMeses());
+        if (request.creditoMembresiaPlazoMaxMeses() != null) centro.setCreditoMembresiaPlazoMaxMeses(request.creditoMembresiaPlazoMaxMeses());
+        if (request.creditoPlazosTodosPlanes() != null) centro.setCreditoPlazosTodosPlanes(request.creditoPlazosTodosPlanes());
+        if (request.creditoPlazosTodosArticulos() != null) centro.setCreditoPlazosTodosArticulos(request.creditoPlazosTodosArticulos());
+        if (centro.getCreditoMembresiaPlazoMeses() != null && centro.getCreditoMembresiaPlazoMaxMeses() != null
+                && centro.getCreditoMembresiaPlazoMaxMeses() < centro.getCreditoMembresiaPlazoMeses()) {
+            throw new IllegalArgumentException("El plazo máximo debe ser mayor o igual al plazo de la membresía");
+        }
+        if (request.creditoPlanIds() != null) {
+            centro.getCreditoPlanes().clear();
+            membresiaPlanRepository.findAllById(request.creditoPlanIds()).stream()
+                    .filter(p -> p.getCentro() != null && p.getCentro().getId().equals(centro.getId()))
+                    .forEach(centro.getCreditoPlanes()::add);
+        }
+        if (request.creditoArticuloIds() != null) {
+            centro.getCreditoArticulos().clear();
+            articuloInventarioRepository.findAllById(request.creditoArticuloIds()).stream()
+                    .filter(a -> a.getCentro() != null && a.getCentro().getId().equals(centro.getId()))
+                    .forEach(centro.getCreditoArticulos()::add);
+        }
     }
 
     /** La hora de cierre automatico del corte solo la configura el SUPER_ADMIN; cualquier otro
@@ -235,15 +280,22 @@ public class CentroService {
         return s == null || s.isBlank() ? null : s.trim();
     }
 
-    /** Las reglas de credito (modulo, limite, intereses) solo las cambia el Dueño. */
+    /** Las reglas de credito (modulo, limite, intereses y el regimen a plazo) solo las cambia el Dueño. */
     private void validarCambioDeCreditos(Usuario actor, Centro c, CentroRequest r) {
-        if (r.creditosActivo() == null || tenantScope.isSupervisorOSuperior(actor)) return;
-        boolean igual = r.creditosActivo() == c.isCreditosActivo()
-                && igual(positivo(r.creditoLimiteAlumno()), c.getCreditoLimiteAlumno())
-                && igual(positivo(r.creditoInteresVenta()), c.getCreditoInteresVenta())
-                && igual(positivo(r.creditoInteresDeuda()), c.getCreditoInteresDeuda())
-                && (c.getCreditoInteresDeuda() == null || java.util.Objects.equals(r.creditoInteresDeudaDias(), c.getCreditoInteresDeudaDias()));
-        if (!igual) throw new IllegalStateException("Solo el dueño puede cambiar las reglas de los créditos");
+        if (tenantScope.isSupervisorOSuperior(actor)) return;
+        if (r.creditosActivo() != null) {
+            boolean igual = r.creditosActivo() == c.isCreditosActivo()
+                    && igual(positivo(r.creditoLimiteAlumno()), c.getCreditoLimiteAlumno())
+                    && igual(positivo(r.creditoInteresVenta()), c.getCreditoInteresVenta())
+                    && igual(positivo(r.creditoInteresDeuda()), c.getCreditoInteresDeuda())
+                    && (c.getCreditoInteresDeuda() == null || java.util.Objects.equals(r.creditoInteresDeudaDias(), c.getCreditoInteresDeudaDias()));
+            if (!igual) throw new IllegalStateException("Solo el dueño puede cambiar las reglas de los créditos");
+        }
+        boolean tocaPlazos = r.creditoPlazosActivo() != null || r.creditoMoraSemanal() != null
+                || r.creditoMembresiaPlazoMeses() != null || r.creditoMembresiaPlazoMaxMeses() != null
+                || r.creditoPlazosTodosPlanes() != null || r.creditoPlazosTodosArticulos() != null
+                || r.creditoPlanIds() != null || r.creditoArticuloIds() != null;
+        if (tocaPlazos) throw new IllegalStateException("Solo el dueño puede cambiar las reglas de los créditos");
     }
 
     private static java.math.BigDecimal positivo(java.math.BigDecimal n) {
@@ -278,6 +330,10 @@ public class CentroService {
                 c.getHoraCierreAutomaticoCorte(), c.isConteoCiego(), c.isOperaDomingos(),
                 c.isCreditosActivo(), c.getCreditoLimiteAlumno(),
                 c.getCreditoInteresVenta(), c.getCreditoInteresDeuda(), c.getCreditoInteresDeudaDias(),
+                c.isCreditoPlazosActivo(), c.getCreditoMoraSemanal(), c.getCreditoMembresiaPlazoMeses(),
+                c.getCreditoMembresiaPlazoMaxMeses(), c.isCreditoPlazosTodosPlanes(), c.isCreditoPlazosTodosArticulos(),
+                c.getCreditoPlanes().stream().map(MembresiaPlan::getId).collect(java.util.stream.Collectors.toSet()),
+                c.getCreditoArticulos().stream().map(ArticuloInventario::getId).collect(java.util.stream.Collectors.toSet()),
                 c.isApartadosPagoTarjeta(), c.getLimiteSucursales(), sucursalService.contarActivas(c.getId()),
                 com.nexora.sport.dto.DatosTransferenciaDto.de(c));
     }

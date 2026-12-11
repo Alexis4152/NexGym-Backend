@@ -105,6 +105,22 @@ public class Alumno {
     @Column(name = "credito_autorizado_en")
     private LocalDateTime creditoAutorizadoEn;
 
+    /**
+     * Bloqueo del regimen de credito a plazo (Centro#creditoPlazosActivo): se enciende solo
+     * cuando una membresia a credito llega al tope de meses sin liquidar. Mientras este en true
+     * no se le otorga credito (ni membresia ni producto) y en POS/check-in sale el aviso de pasar
+     * a administracion. Solo lo apaga el dueño (CreditoService#desbloquearPlazos): "pagar y pasar
+     * a administracion". Independiente de creditoAutorizado.
+     */
+    @Column(name = "credito_bloqueado_plazos", nullable = false, columnDefinition = "boolean default false")
+    private boolean creditoBloqueadoPlazos = false;
+
+    @Column(name = "credito_bloqueado_plazos_en")
+    private LocalDateTime creditoBloqueadoPlazosEn;
+
+    @Column(name = "credito_bloqueado_plazos_motivo", length = 300)
+    private String creditoBloqueadoPlazosMotivo;
+
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
 

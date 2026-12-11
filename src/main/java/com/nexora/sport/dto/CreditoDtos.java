@@ -17,11 +17,15 @@ public final class CreditoDtos {
      * @param limite     deuda maxima del centro (null = sin limite)
      * @param disponible lo que todavia puede deber (null = sin limite)
      * @param interesVenta % que se suma a lo que se lleve a credito (null = nada)
-     * @param bloqueo    por que no se le vende a credito: NO_AUTORIZADO, INACTIVO o LIMITE (null = si se puede)
+     * @param bloqueo    por que no se le vende a credito: NO_AUTORIZADO, INACTIVO, LIMITE, PLAZOS_TOPE o PLAZOS_PRODUCTO (null = si se puede)
+     * @param plazosActivo si el centro tiene activo el regimen de credito a plazo
+     * @param bloqueadoPlazos si el alumno llego al tope de meses y necesita reactivacion del dueño
+     * @param productoVencido si tiene algun credito de producto vencido (no pago su viernes)
      */
     public record CuentaDto(Long alumnoId, String nombre, String fotoUrl, String estado, BigDecimal saldo,
                             BigDecimal limite, BigDecimal disponible, boolean autorizado, BigDecimal interesVenta,
-                            String bloqueo, String mensajeBloqueo) {}
+                            String bloqueo, String mensajeBloqueo,
+                            boolean plazosActivo, boolean bloqueadoPlazos, boolean productoVencido) {}
 
     /** Alumno encontrado por nombre o telefono: lo necesario para compararlo con su identificacion (sin su deuda). */
     public record AlumnoCreditoDto(Long alumnoId, String nombre, String fotoUrl, String telefono, java.time.LocalDate fechaNacimiento,
@@ -32,7 +36,8 @@ public final class CreditoDtos {
     public record MovimientoDto(Long id, String tipo, BigDecimal monto, Long ventaId, Long pagoMembresiaId, String metodoPago,
                                 BigDecimal montoRecibido, BigDecimal cambio, Long corteCajaId, String nota,
                                 String registradoPorNombre, LocalDateTime createdAt, boolean cancelado,
-                                LocalDateTime canceladoEn, String canceladoPorNombre, String motivoCancelacion) {}
+                                LocalDateTime canceladoEn, String canceladoPorNombre, String motivoCancelacion,
+                                java.time.LocalDate venceEl, boolean mora) {}
 
     /** Detalle de la cuenta: saldo y todos sus movimientos (el mas reciente primero). */
     public record DetalleDto(CuentaDto cuenta, List<MovimientoDto> movimientos) {}

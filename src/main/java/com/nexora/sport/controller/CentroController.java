@@ -102,6 +102,15 @@ public class CentroController {
         return ApiResponse.ok(centroService.obtener(id));
     }
 
+    /** Articulos vendibles del centro: para elegir los elegibles a credito a plazo en la configuracion. */
+    @GetMapping("/{id}/articulos-vendibles")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or @sectionAccess.check('CENTROS')")
+    public ApiResponse<List<com.nexora.sport.dto.ArticuloVendibleDto>> articulosVendibles(@AuthenticationPrincipal Usuario actor,
+                                                                                          @PathVariable Long id) {
+        assertPuedeAdministrar(actor, id);
+        return ApiResponse.ok(centroService.articulosVendibles(id));
+    }
+
     @PostMapping
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ApiResponse<CentroDto> crear(@Valid @RequestBody CentroRequest request) {

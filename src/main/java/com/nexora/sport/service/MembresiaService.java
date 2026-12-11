@@ -145,7 +145,7 @@ public class MembresiaService {
         Membresia m = construirMembresia(centroId, alumno, plan, inicio, descuento, request.disciplinaIds(), null);
         registrarAvisoCruce(m, avisoCruce, actor);
         aplicarReglaDeInicioSiAplica(m, centroId, request.fechaInicio(), request.sucursalPreferidaId());
-        Alumno conCredito = aCredito ? validarCredito(actor, alumno, m.getPrecioFinal(), request.credito()) : null;
+        Alumno conCredito = aCredito ? validarCredito(actor, m, alumno, m.getPrecioFinal(), request.credito()) : null;
         m = membresiaRepository.save(m);
 
         if (aCredito) {
@@ -361,7 +361,7 @@ public class MembresiaService {
         pagoMembresiaService.registrarAnticipoApartado(actor, m, anticipo, metodoAnticipo, movimientoAnticipoId);
         if (aCredito) {
             BigDecimal saldo = pagoMembresiaService.calcularSaldo(m);
-            cobrarACredito(actor, centroId, m, validarCredito(actor, alumno, saldo, credito), saldo, credito, "Membresía apartada");
+            cobrarACredito(actor, centroId, m, validarCredito(actor, m, alumno, saldo, credito), saldo, credito, "Membresía apartada");
         } else if (cobraEnMostrador) {
             pagoMembresiaService.registrarPagoConRecibido(actor, centroId, m, montoPagoAdicional, metodoPago);
         }
@@ -406,7 +406,7 @@ public class MembresiaService {
         BigDecimal descuento = validarDescuento(actor, request.descuento(), plan);
 
         Membresia m = construirMembresia(centroId, anterior.getAlumno(), plan, inicio, descuento, request.disciplinaIds(), anterior);
-        Alumno conCredito = aCredito ? validarCredito(actor, anterior.getAlumno(), m.getPrecioFinal(), request.credito()) : null;
+        Alumno conCredito = aCredito ? validarCredito(actor, m, anterior.getAlumno(), m.getPrecioFinal(), request.credito()) : null;
         m = membresiaRepository.save(m);
 
         if (aCredito) {
@@ -419,9 +419,16 @@ public class MembresiaService {
     }
 
     /** Mismas reglas que vender a credito en el POS, y ademas el QR debe ser del alumno de la membresia. */
-    private Alumno validarCredito(Usuario actor, Alumno alumno, BigDecimal total, CobroCreditoDto c) {
+    private Alumno validarCredito(Usuario actor, Membresia m, Alumno alumno, BigDecimal total, CobroCreditoDto c) {
         if (total.signum() <= 0) throw new IllegalArgumentException("No queda nada por pagar: no hay nada que dejar a crédito");
-        Alumno identificado = creditoService.validarVenta(actor, c.qr(), alumno.getId(), c.identificacionValidada(), total, c.deja());
+        Centro centro = m.getCentro();
+        // Credito a plazo: solo se puede dar credito de los planes que el centro marco elegibles.
+        if (centro != null && centro.isCreditoPlazosActivo() && !centro.planElegibleCredito(m.getPlan())) {
+            throw new IllegalStateException("Este plan no está habilitado para crédito: "
+                    + (m.getPlan() != null ? m.getPlan().getNombre() : m.getPlanNombreSnapshot()));
+        }
+        Alumno identificado = creditoService.validarVenta(actor, c.qr(), alumno.getId(), c.identificacionValidada(), total, c.deja(),
+                CreditoService.TipoCredito.MEMBRESIA);
         if (!identificado.getId().equals(alumno.getId())) {
             throw new IllegalArgumentException("Ese QR es de " + identificado.getNombre() + ", y la membresía es de " + alumno.getNombre());
         }

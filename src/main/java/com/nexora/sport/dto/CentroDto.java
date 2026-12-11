@@ -38,6 +38,15 @@ public record CentroDto(
         java.math.BigDecimal creditoInteresVenta,
         java.math.BigDecimal creditoInteresDeuda,
         Integer creditoInteresDeudaDias,
+        /** Credito a plazo (regimen aparte). */
+        boolean creditoPlazosActivo,
+        java.math.BigDecimal creditoMoraSemanal,
+        Integer creditoMembresiaPlazoMeses,
+        Integer creditoMembresiaPlazoMaxMeses,
+        boolean creditoPlazosTodosPlanes,
+        boolean creditoPlazosTodosArticulos,
+        java.util.Set<Long> creditoPlanIds,
+        java.util.Set<Long> creditoArticuloIds,
         boolean apartadosPagoTarjeta,
         /** Maximo de sucursales activas (plan contratado); null = sin limite. */
         Integer limiteSucursales,

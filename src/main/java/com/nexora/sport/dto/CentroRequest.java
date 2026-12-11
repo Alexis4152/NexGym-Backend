@@ -43,6 +43,15 @@ public record CentroRequest(
         @DecimalMin(value = "0", message = Limites.MSG_PORCENTAJE) @DecimalMax(value = Limites.PORCENTAJE_MAX, message = Limites.MSG_PORCENTAJE) @Digits(integer = 3, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal creditoInteresVenta,
         @DecimalMin(value = "0", message = Limites.MSG_PORCENTAJE) @DecimalMax(value = Limites.PORCENTAJE_MAX, message = Limites.MSG_PORCENTAJE) @Digits(integer = 3, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal creditoInteresDeuda,
         @Min(value = 1, message = "Debe ser al menos 1 día") @Max(value = 365, message = "Máximo 365 días") Integer creditoInteresDeudaDias,
+        /** Credito a plazo (regimen aparte): toggle, mora semanal, plazos (meses) y planes/articulos elegibles. */
+        Boolean creditoPlazosActivo,
+        @PositiveOrZero @DecimalMax(value = Limites.DINERO_10_2, message = Limites.MSG_DINERO_10_2) @Digits(integer = Limites.DINERO_10_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal creditoMoraSemanal,
+        @Min(value = 1, message = "Debe ser al menos 1 mes") @Max(value = 24, message = "Máximo 24 meses") Integer creditoMembresiaPlazoMeses,
+        @Min(value = 1, message = "Debe ser al menos 1 mes") @Max(value = 24, message = "Máximo 24 meses") Integer creditoMembresiaPlazoMaxMeses,
+        Boolean creditoPlazosTodosPlanes,
+        Boolean creditoPlazosTodosArticulos,
+        java.util.Set<Long> creditoPlanIds,
+        java.util.Set<Long> creditoArticuloIds,
         /** Solo SUPER_ADMIN. */
         Boolean apartadosPagoTarjeta,
         /** Maximo de sucursales activas del centro (plan contratado). Solo SUPER_ADMIN; null = sin limite. */

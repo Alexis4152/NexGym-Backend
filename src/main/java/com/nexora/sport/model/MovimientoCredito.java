@@ -73,6 +73,22 @@ public class MovimientoCredito {
     @Column(name = "movimiento_financiero_id")
     private Long movimientoFinancieroId;
 
+    /**
+     * Regimen de credito a plazo (Centro#creditoPlazosActivo). Solo en CARGO gobernados por plazo;
+     * null = cargo normal (fiado clasico, sin plazo). Producto: viernes en que se debe liquidar
+     * (el mismo viernes si se compro en viernes). Membresia: createdAt + plazoMeses.
+     */
+    @Column(name = "vence_el")
+    private java.time.LocalDate venceEl;
+
+    /** Solo CARGO de membresia a plazo: createdAt + plazoMaxMeses (tope; al pasarlo se bloquea el credito). */
+    @Column(name = "limite_el")
+    private java.time.LocalDate limiteEl;
+
+    /** Mora semanal del credito a plazo: filas tipo=INTERES con pagoMembresiaId, una por semana vencida. */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean mora = false;
+
     @Column(length = 300)
     private String nota;
 

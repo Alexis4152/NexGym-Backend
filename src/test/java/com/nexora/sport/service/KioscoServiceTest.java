@@ -84,7 +84,7 @@ class KioscoServiceTest {
         service = new KioscoService(dispositivoService, asistenciaService, alumnoRepository, membresiaRepository,
                 membresiaService, mock(ClaseRepository.class), asistenciaRepository, mock(InscripcionClaseRepository.class),
                 eventoRepository, mock(DispositivoAccesoRepository.class), mock(CentroRepository.class),
-                mock(SucursalRepository.class), mock(TenantScope.class), mock(PlatformTransactionManager.class));
+                mock(SucursalRepository.class), mock(CreditoService.class), mock(TenantScope.class), mock(PlatformTransactionManager.class));
     }
 
     private ResultadoDto escanear() {
