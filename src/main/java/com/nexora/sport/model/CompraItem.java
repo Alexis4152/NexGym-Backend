@@ -36,6 +36,12 @@ public class CompraItem {
     @Column(nullable = false)
     private int cantidad;
 
+    /** Cantidad de esta linea que ya fue ingresada al inventario por el encargado (ver
+     * CompraService#ingresar). El stock solo sube con estos ingresos, no al recibir la compra.
+     * Pendiente por ingresar = cantidad - cantidadIngresada. */
+    @Column(name = "cantidad_ingresada", columnDefinition = "integer not null default 0")
+    private int cantidadIngresada;
+
     @Column(name = "costo_unitario", nullable = false, precision = 10, scale = 2)
     private BigDecimal costoUnitario;
 }

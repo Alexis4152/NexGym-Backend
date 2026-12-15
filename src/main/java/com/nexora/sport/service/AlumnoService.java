@@ -71,17 +71,22 @@ public class AlumnoService {
      * acotan por Centro -- cualquier Admin/Operativo del centro puede ver/gestionar
      * cualquier alumno, sin importar en que sucursal se inscribio originalmente. */
     @Transactional(readOnly = true)
-    public PageResponse<AlumnoDto> listar(Usuario actor, String q, Pageable pageable) {
+    public PageResponse<AlumnoDto> listar(Usuario actor, String q, String estado, Long disciplinaId,
+                                          Boolean credito, Pageable pageable) {
         Long centroId = tenantScope.scopeId(actor);
         var instructor = alcanceInstructor.instructorAcotado(actor);
         if (instructor.isPresent()) {
-            // Un instructor solo ve a los alumnos registrados a sus clases.
+            // Un instructor solo ve a los alumnos registrados a sus clases (sin los filtros de gestion).
             return PageResponse.of(alcanceInstructor.alumnosDeClases(centroId,
                     alcanceInstructor.clasesActivas(instructor.get()), q, pageable), this::toDto);
         }
-        var page = (q == null || q.isBlank())
-                ? alumnoRepository.findByCentroIdAndDeletedAtIsNull(centroId, pageable)
-                : alumnoRepository.buscarNombreOTelefono(centroId, q, q.replaceAll("\\D", ""), pageable);
+        String texto = q == null ? "" : q.trim();
+        EstadoAlumno estadoEnum = null;
+        if (estado != null && !estado.isBlank()) {
+            try { estadoEnum = EstadoAlumno.valueOf(estado.trim().toUpperCase()); } catch (IllegalArgumentException ignored) { }
+        }
+        var page = alumnoRepository.buscarConFiltros(centroId, texto, texto.replaceAll("\\D", ""),
+                estadoEnum, credito, disciplinaId, pageable);
         return PageResponse.of(page, this::toDto);
     }
 

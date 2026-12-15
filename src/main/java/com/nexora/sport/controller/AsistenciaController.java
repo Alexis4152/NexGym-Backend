@@ -8,12 +8,14 @@ import com.nexora.sport.dto.ClaseHoyDto;
 import com.nexora.sport.dto.ListaClaseDto;
 import com.nexora.sport.dto.OpcionesAsistenciaDto;
 
+import java.time.LocalDate;
 import java.util.List;
 import com.nexora.sport.dto.PageResponse;
 import com.nexora.sport.model.Usuario;
 import com.nexora.sport.service.AsistenciaService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -31,9 +33,13 @@ public class AsistenciaController {
 
     @GetMapping
     public ApiResponse<PageResponse<AsistenciaDto>> listar(@AuthenticationPrincipal Usuario actor,
+                                                             @RequestParam(required = false) String q,
+                                                             @RequestParam(required = false) Long disciplinaId,
+                                                             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+                                                             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
                                                              @RequestParam(defaultValue = "0") int page,
                                                              @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(asistenciaService.listar(actor, PageRequest.of(page, size)));
+        return ApiResponse.ok(asistenciaService.listar(actor, q, disciplinaId, desde, hasta, PageRequest.of(page, size)));
     }
 
     /** A que puede entrar el alumno ahora (clases en horario y acceso libre), con la membresia recomendada. */

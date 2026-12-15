@@ -74,7 +74,8 @@ public class AsistenciaService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<AsistenciaDto> listar(Usuario actor, Pageable pageable) {
+    public PageResponse<AsistenciaDto> listar(Usuario actor, String q, Long disciplinaId,
+                                              LocalDate desde, LocalDate hasta, Pageable pageable) {
         Long centroId = tenantScope.scopeId(actor);
         var instructor = alcanceInstructor.instructorAcotado(actor);
         if (instructor.isPresent()) {
@@ -84,8 +85,8 @@ public class AsistenciaService {
             var disciplinaIds = clases.stream().map(c -> c.getDisciplina().getId()).distinct().toList();
             return PageResponse.of(asistenciaRepository.buscarDeInstructor(centroId, claseIds, disciplinaIds, pageable), this::toDto);
         }
-        Pageable recientesPrimero = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(Sort.Direction.DESC, "id"));
-        return PageResponse.of(asistenciaRepository.findByCentroId(centroId, recientesPrimero), this::toDto);
+        String texto = q == null ? "" : q.trim();
+        return PageResponse.of(asistenciaRepository.buscarConFiltros(centroId, texto, disciplinaId, desde, hasta, pageable), this::toDto);
     }
 
     public long contarHoy(Long centroId) {

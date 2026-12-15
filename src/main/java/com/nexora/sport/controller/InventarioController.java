@@ -2,6 +2,7 @@ package com.nexora.sport.controller;
 
 import com.nexora.sport.dto.*;
 import com.nexora.sport.model.Usuario;
+import com.nexora.sport.service.CompraService;
 import com.nexora.sport.service.ImagenArticuloService;
 import com.nexora.sport.service.InventarioService;
 import jakarta.validation.Valid;
@@ -25,10 +26,13 @@ public class InventarioController {
 
     private final InventarioService inventarioService;
     private final ImagenArticuloService imagenArticuloService;
+    private final CompraService compraService;
 
-    public InventarioController(InventarioService inventarioService, ImagenArticuloService imagenArticuloService) {
+    public InventarioController(InventarioService inventarioService, ImagenArticuloService imagenArticuloService,
+                                CompraService compraService) {
         this.inventarioService = inventarioService;
         this.imagenArticuloService = imagenArticuloService;
+        this.compraService = compraService;
     }
 
     @GetMapping("/categorias")
@@ -115,6 +119,22 @@ public class InventarioController {
     public ApiResponse<ArticuloInventarioDto> ajustarStock(@PathVariable Long id, @AuthenticationPrincipal Usuario actor,
                                                              @Valid @RequestBody AjusteStockRequest request) {
         return ApiResponse.ok("Stock actualizado", inventarioService.ajustarStock(id, actor, request));
+    }
+
+    /** Lineas de compras recibidas (informativas) aun pendientes de ingresar al inventario. */
+    @GetMapping("/faltantes-por-ingresar")
+    public ApiResponse<List<FaltanteIngresarDto>> faltantesPorIngresar(@AuthenticationPrincipal Usuario actor,
+                                                                        @RequestParam(required = false) Long sucursalId) {
+        return ApiResponse.ok(compraService.faltantesPorIngresar(actor, sucursalId));
+    }
+
+    /** Ingresa al inventario la cantidad recibida de una linea de compra (suma stock). */
+    @PostMapping("/faltantes/{itemId}/ingresar")
+    @PreAuthorize("@sectionAccess.check('INVENTARIO') and @permisoAccess.check('INVENTARIO_ENTRADA')")
+    public ApiResponse<FaltanteIngresarDto> ingresarFaltante(@AuthenticationPrincipal Usuario actor,
+                                                              @PathVariable Long itemId,
+                                                              @Valid @RequestBody IngresarFaltanteRequest request) {
+        return ApiResponse.ok("Ingreso registrado", compraService.ingresar(actor, itemId, request.cantidad(), request.razon()));
     }
 
     @GetMapping("/articulos/{id}/imagenes")

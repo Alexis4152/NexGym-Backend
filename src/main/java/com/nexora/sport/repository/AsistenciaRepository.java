@@ -25,6 +25,24 @@ public interface AsistenciaRepository extends JpaRepository<Asistencia, Long> {
                                         @Param("claseIds") java.util.Collection<Long> claseIds,
                                         @Param("disciplinaIds") java.util.Collection<Long> disciplinaIds,
                                         Pageable pageable);
+    /** Listado con filtros para "Últimos registros": texto (nombre del alumno), disciplina y
+     * rango de fechas. Cada filtro vacío/null no acota. Más recientes primero. */
+    @Query(value = "select a from Asistencia a left join a.disciplina d where a.centro.id = :centroId " +
+                   "and (:q = '' or lower(a.alumno.nombre) like lower(concat('%', :q, '%'))) " +
+                   "and (:disciplinaId is null or d.id = :disciplinaId) " +
+                   "and (cast(:desde as date) is null or a.fecha >= :desde) " +
+                   "and (cast(:hasta as date) is null or a.fecha <= :hasta) " +
+                   "order by a.id desc",
+           countQuery = "select count(a) from Asistencia a left join a.disciplina d where a.centro.id = :centroId " +
+                        "and (:q = '' or lower(a.alumno.nombre) like lower(concat('%', :q, '%'))) " +
+                        "and (:disciplinaId is null or d.id = :disciplinaId) " +
+                        "and (cast(:desde as date) is null or a.fecha >= :desde) " +
+                        "and (cast(:hasta as date) is null or a.fecha <= :hasta)")
+    Page<Asistencia> buscarConFiltros(@Param("centroId") Long centroId, @Param("q") String q,
+                                      @Param("disciplinaId") Long disciplinaId,
+                                      @Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta,
+                                      Pageable pageable);
+
     long countByCentroIdAndFecha(Long centroId, LocalDate fecha);
 
     /** Lo que ya registro hoy (para no repetir la misma clase o el mismo acceso libre). */

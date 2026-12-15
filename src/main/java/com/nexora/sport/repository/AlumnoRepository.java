@@ -44,6 +44,21 @@ public interface AlumnoRepository extends JpaRepository<Alumno, Long> {
                                 @Param("disciplinaIds") java.util.Collection<Long> disciplinaIds,
                                 @Param("claseIds") java.util.Collection<Long> claseIds, Pageable pageable);
 
+    /** Listado con filtros para la pantalla de Alumnos: texto (nombre o telefono), estado,
+     * crédito autorizado y disciplina. Cada filtro vacío/null no acota. */
+    @Query("select a from Alumno a where a.centro.id = :centroId and a.deletedAt is null " +
+           "and (:q = '' or lower(a.nombre) like lower(concat('%', :q, '%')) " +
+           "     or (:soloDigitos <> '' and replace(replace(replace(replace(replace(a.telefono, ' ', ''), '-', ''), '(', ''), ')', ''), '+', '') " +
+           "         like concat('%', :soloDigitos, '%'))) " +
+           "and (:estado is null or a.estado = :estado) " +
+           "and (:credito is null or a.creditoAutorizado = :credito) " +
+           "and (:disciplinaId is null or exists (select 1 from a.disciplinas d where d.id = :disciplinaId)) " +
+           "order by a.nombre")
+    Page<Alumno> buscarConFiltros(@Param("centroId") Long centroId, @Param("q") String q,
+                                  @Param("soloDigitos") String soloDigitos, @Param("estado") EstadoAlumno estado,
+                                  @Param("credito") Boolean credito, @Param("disciplinaId") Long disciplinaId,
+                                  Pageable pageable);
+
     java.util.Optional<Alumno> findByCodigoQrAndDeletedAtIsNull(String codigoQr);
 
     java.util.Optional<Alumno> findByTokenMisClasesAndDeletedAtIsNull(String tokenMisClases);

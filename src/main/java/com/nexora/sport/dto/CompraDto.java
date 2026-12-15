@@ -20,5 +20,6 @@ public record CompraDto(
         List<CompraItemDto> items
 ) {
     public record CompraItemDto(Long id, Long articuloId, Long sucursalId, String sucursalNombre,
-                                String descripcion, int cantidad, BigDecimal costoUnitario) {}
+                                String descripcion, int cantidad, int cantidadIngresada,
+                                BigDecimal costoUnitario) {}
 }

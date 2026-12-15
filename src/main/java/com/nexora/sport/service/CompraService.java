@@ -2,6 +2,7 @@ package com.nexora.sport.service;
 
 import com.nexora.sport.dto.CompraDto;
 import com.nexora.sport.dto.CompraRequest;
+import com.nexora.sport.dto.FaltanteIngresarDto;
 import com.nexora.sport.dto.MovimientoEfectivoRequest;
 import com.nexora.sport.dto.PageResponse;
 import com.nexora.sport.exception.ResourceNotFoundException;
@@ -16,12 +17,12 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 
 @Service
 public class CompraService {
 
     private final CompraRepository compraRepository;
+    private final CompraItemRepository compraItemRepository;
     private final ProveedorRepository proveedorRepository;
     private final ArticuloInventarioRepository articuloRepository;
     private final SucursalRepository sucursalRepository;
@@ -35,7 +36,8 @@ public class CompraService {
     private final TenantScope tenantScope;
     private final BloqueoFilas bloqueoFilas;
 
-    public CompraService(CompraRepository compraRepository, ProveedorRepository proveedorRepository,
+    public CompraService(CompraRepository compraRepository, CompraItemRepository compraItemRepository,
+                          ProveedorRepository proveedorRepository,
                           ArticuloInventarioRepository articuloRepository, SucursalRepository sucursalRepository,
                           MovimientoInventarioRepository movimientoInventarioRepository,
                           CategoriaMovimientoRepository categoriaMovimientoRepository,
@@ -44,6 +46,7 @@ public class CompraService {
                           MovimientoEfectivoService movimientoEfectivoService,
                           CentroRepository centroRepository, TenantScope tenantScope, BloqueoFilas bloqueoFilas) {
         this.compraRepository = compraRepository;
+        this.compraItemRepository = compraItemRepository;
         this.proveedorRepository = proveedorRepository;
         this.articuloRepository = articuloRepository;
         this.sucursalRepository = sucursalRepository;
@@ -69,14 +72,19 @@ public class CompraService {
         Long centroId = tenantScope.scopeId(actor);
         return corteCajaRepository.findByCentroIdAndEstado(centroId, EstadoCorteCaja.ABIERTO).stream()
                 .filter(c -> c.getCajaRegistradora() != null)
+                // Solo las cajas de las sucursales que el actor puede operar: un encargado de una
+                // sucursal no ve/usa el efectivo de la caja de otra (ver TenantScope#sucursalPermite).
+                .filter(c -> tenantScope.sucursalPermite(actor,
+                        c.getCajaRegistradora().getSucursal() != null ? c.getCajaRegistradora().getSucursal().getId() : null))
                 .map(c -> new CajaConCorteDto(c.getCajaRegistradora().getId(),
                         c.getCajaRegistradora().getNombre(),
+                        c.getCajaRegistradora().getSucursal() != null ? c.getCajaRegistradora().getSucursal().getId() : null,
                         c.getCajaRegistradora().getSucursal() != null ? c.getCajaRegistradora().getSucursal().getNombre() : null,
                         c.getId()))
                 .toList();
     }
 
-    public record CajaConCorteDto(Long cajaId, String cajaNombre, String sucursalNombre, Long corteId) {}
+    public record CajaConCorteDto(Long cajaId, String cajaNombre, Long sucursalId, String sucursalNombre, Long corteId) {}
 
     private Compra buscar(Long id) {
         return compraRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Compra no encontrada"));
@@ -106,6 +114,11 @@ public class CompraService {
             Sucursal sucursal = sucursalRepository.findById(itemReq.sucursalId())
                     .orElseThrow(() -> new ResourceNotFoundException("Sucursal no encontrada"));
             AlcanceCentro.exigir(sucursal.getCentro(), centroId, "Sucursal no encontrada");
+            // Un encargado solo registra compras para las sucursales que puede operar; el
+            // dueno/supervisor (sin restriccion) puede para cualquiera del centro.
+            if (!tenantScope.sucursalPermite(actor, sucursal.getId())) {
+                throw new IllegalStateException("No puedes registrar compras para la sucursal \"" + sucursal.getNombre() + "\"");
+            }
 
             CompraItem item = new CompraItem();
             item.setCompra(compra);
@@ -135,6 +148,10 @@ public class CompraService {
             CajaRegistradora caja = cajaRegistradoraRepository.findById(request.cajaId())
                     .orElseThrow(() -> new ResourceNotFoundException("Caja no encontrada"));
             AlcanceCentro.exigir(caja.getCentro(), centroId, "Caja no encontrada");
+            // No se puede tomar efectivo de la caja de una sucursal que el actor no opera.
+            if (!tenantScope.sucursalPermite(actor, caja.getSucursal() != null ? caja.getSucursal().getId() : null)) {
+                throw new IllegalStateException("No puedes usar el efectivo de una caja de otra sucursal");
+            }
             compra.setCaja(caja);
         }
         compra = compraRepository.save(compra);
@@ -182,9 +199,10 @@ public class CompraService {
     }
 
     /**
-     * Recibe la compra: aplica a cada sucursal la cantidad definida (crea el articulo si es nuevo) y
-     * registra los movimientos de inventario. El dinero ya se registro al crear la compra: aqui NO se
-     * toca la caja ni el libro financiero.
+     * Marca la compra como recibida del proveedor (informativo). NO toca el inventario ni la caja:
+     * el stock solo sube cuando el encargado del inventario ingresa las cantidades recibidas por
+     * sucursal (ver {@link #ingresar}). Al pasar a REALIZADA, sus lineas aparecen en Inventario
+     * como "faltantes por ingresar".
      */
     @Transactional
     public CompraDto recibir(Long id, Usuario actor) {
@@ -197,52 +215,110 @@ public class CompraService {
             throw new IllegalStateException("La compra esta cancelada");
         }
 
-        Map<Long, ArticuloInventario> articulos = bloqueoFilas.bloquearEnOrden(ArticuloInventario.class,
-                compra.getItems().stream().map(i -> i.getArticulo() != null ? i.getArticulo().getId() : null).toList(),
-                "Articulo no encontrado");
-
-        for (CompraItem item : compra.getItems()) {
-            ArticuloInventario articulo;
-            int anterior;
-            if (item.getArticulo() != null) {
-                articulo = articulos.get(item.getArticulo().getId());
-                if (articulo == null) continue;
-                anterior = articulo.getStock();
-                articulo.setStock(anterior + item.getCantidad());
-            } else {
-                // Articulo nuevo: se crea en la sucursal de la linea con el stock comprado. El usuario de
-                // inventario puede completar despues sus datos (precio de venta, categoria, etc.).
-                articulo = new ArticuloInventario();
-                articulo.setCentro(compra.getCentro());
-                articulo.setSucursal(item.getSucursal());
-                articulo.setNombre(item.getDescripcion());
-                articulo.setCosto(item.getCostoUnitario());
-                articulo.setStock(item.getCantidad());
-                anterior = 0;
-                item.setArticulo(articulo); // deja la linea ligada al articulo creado
-            }
-            articuloRepository.save(articulo);
-
-            MovimientoInventario mov = new MovimientoInventario();
-            mov.setArticulo(articulo);
-            mov.setTipo(TipoMovimientoInventario.ENTRADA);
-            mov.setStockAnterior(anterior);
-            mov.setStockNuevo(articulo.getStock());
-            mov.setRazon("Compra #" + compra.getId() + " a " + compra.getProveedor().getNombre());
-            mov.setRegistradoPor(actor);
-            movimientoInventarioRepository.save(mov);
-        }
-
-        compra.setEstado(EstadoCompra.RECIBIDA);
+        compra.setEstado(EstadoCompra.REALIZADA);
         compra.setFechaRealizada(LocalDate.now());
         compra.setRecibidaEn(LocalDateTime.now());
         return toDto(compraRepository.save(compra));
     }
 
-    /** Compatibilidad con el endpoint anterior: "marcar realizada" = recibir el stock. */
+    /** Compatibilidad con el endpoint anterior: "marcar realizada" = recibir (informativo). */
     @Transactional
     public CompraDto marcarRealizada(Long id, Usuario actor) {
         return recibir(id, actor);
+    }
+
+    /**
+     * Lineas de compra pendientes de ingresar al inventario: compras REALIZADA con cantidad aun por
+     * ingresar. Se acotan a las sucursales que el actor puede ver (la activa, o todas las del centro
+     * para un supervisor/dueno sin sucursal seleccionada).
+     */
+    @Transactional(readOnly = true)
+    public List<FaltanteIngresarDto> faltantesPorIngresar(Usuario actor, Long sucursalIdFiltro) {
+        Long centroId = tenantScope.scopeId(actor);
+        Long sucursalId = tenantScope.sucursalActivaId(actor);
+        if (sucursalId == null) sucursalId = sucursalIdFiltro; // supervisor/dueno sin sucursal fija
+        return compraItemRepository.faltantesPorIngresar(centroId, EstadoCompra.REALIZADA, sucursalId).stream()
+                .map(i -> new FaltanteIngresarDto(
+                        i.getId(), i.getCompra().getId(), i.getCompra().getProveedor().getNombre(),
+                        i.getSucursal() != null ? i.getSucursal().getId() : null,
+                        i.getSucursal() != null ? i.getSucursal().getNombre() : null,
+                        i.getArticulo() != null ? i.getArticulo().getId() : null,
+                        i.getDescripcion(), i.getCantidad(), i.getCantidadIngresada(),
+                        i.getCantidad() - i.getCantidadIngresada(), i.getCostoUnitario(),
+                        i.getCompra().getFechaRealizada()))
+                .toList();
+    }
+
+    /**
+     * Ingresa al inventario la cantidad realmente recibida de una linea de compra: suma el stock de
+     * la sucursal (crea el articulo si la linea era de un articulo nuevo), registra el
+     * MovimientoInventario ENTRADA y acumula lo ingresado. La cantidad puede ser menor al pendiente
+     * (ingreso en tandas) o mayor. Cuando todas las lineas de la compra quedan ingresadas, la compra
+     * pasa a RECIBIDA. No toca la caja ni el libro financiero (el dinero ya se registro al crear).
+     */
+    @Transactional
+    public FaltanteIngresarDto ingresar(Usuario actor, Long itemId, int cantidad, String razon) {
+        if (cantidad <= 0) throw new IllegalArgumentException("La cantidad a ingresar debe ser mayor a cero");
+        CompraItem item = bloqueoFilas.bloquear(CompraItem.class, itemId, "Linea de compra no encontrada");
+        Compra compra = item.getCompra();
+        AlcanceCentro.exigir(compra.getCentro(), tenantScope.scopeId(actor), "Linea de compra no encontrada");
+        if (compra.getEstado() != EstadoCompra.REALIZADA) {
+            throw new IllegalStateException("Esta compra no esta pendiente de ingresar al inventario");
+        }
+        if (item.getSucursal() == null) {
+            throw new IllegalStateException("La linea no tiene sucursal asignada; no se puede ingresar al inventario");
+        }
+        if (!tenantScope.sucursalPermite(actor, item.getSucursal().getId())) {
+            throw new IllegalStateException("No puedes ingresar inventario en esta sucursal");
+        }
+
+        ArticuloInventario articulo;
+        int anterior;
+        if (item.getArticulo() != null) {
+            articulo = bloqueoFilas.bloquear(ArticuloInventario.class, item.getArticulo().getId(), "Articulo no encontrado");
+            anterior = articulo.getStock();
+            articulo.setStock(anterior + cantidad);
+        } else {
+            // Articulo nuevo: se crea en la sucursal de la linea con lo recibido. El usuario de
+            // inventario puede completar despues sus datos (precio de venta, categoria, etc.).
+            articulo = new ArticuloInventario();
+            articulo.setCentro(compra.getCentro());
+            articulo.setSucursal(item.getSucursal());
+            articulo.setNombre(item.getDescripcion());
+            articulo.setCosto(item.getCostoUnitario());
+            articulo.setStock(cantidad);
+            anterior = 0;
+            item.setArticulo(articulo); // deja la linea ligada al articulo creado
+        }
+        articuloRepository.save(articulo);
+
+        MovimientoInventario mov = new MovimientoInventario();
+        mov.setArticulo(articulo);
+        mov.setTipo(TipoMovimientoInventario.ENTRADA);
+        mov.setStockAnterior(anterior);
+        mov.setStockNuevo(articulo.getStock());
+        mov.setRazon((razon != null && !razon.isBlank()) ? razon.trim()
+                : "Compra #" + compra.getId() + " a " + compra.getProveedor().getNombre());
+        mov.setRegistradoPor(actor);
+        movimientoInventarioRepository.save(mov);
+
+        item.setCantidadIngresada(item.getCantidadIngresada() + cantidad);
+        compraItemRepository.save(item);
+
+        // Si ya no queda nada pendiente en ninguna linea, la compra queda totalmente ingresada.
+        boolean todoIngresado = compra.getItems().stream()
+                .allMatch(l -> l.getCantidadIngresada() >= l.getCantidad());
+        if (todoIngresado) {
+            compra.setEstado(EstadoCompra.RECIBIDA);
+            compraRepository.save(compra);
+        }
+
+        return new FaltanteIngresarDto(
+                item.getId(), compra.getId(), compra.getProveedor().getNombre(),
+                item.getSucursal().getId(), item.getSucursal().getNombre(),
+                articulo.getId(), item.getDescripcion(), item.getCantidad(), item.getCantidadIngresada(),
+                item.getCantidad() - item.getCantidadIngresada(), item.getCostoUnitario(),
+                compra.getFechaRealizada());
     }
 
     private MetodoPago parseMetodoPago(String valor) {
@@ -267,7 +343,7 @@ public class CompraService {
                         i.getId(), i.getArticulo() != null ? i.getArticulo().getId() : null,
                         i.getSucursal() != null ? i.getSucursal().getId() : null,
                         i.getSucursal() != null ? i.getSucursal().getNombre() : null,
-                        i.getDescripcion(), i.getCantidad(), i.getCostoUnitario()
+                        i.getDescripcion(), i.getCantidad(), i.getCantidadIngresada(), i.getCostoUnitario()
                 )).toList()
         );
     }

@@ -27,9 +27,12 @@ public class AlumnoController {
     @GetMapping
     public ApiResponse<PageResponse<AlumnoDto>> listar(@AuthenticationPrincipal Usuario actor,
                                                          @RequestParam(required = false) String q,
+                                                         @RequestParam(required = false) String estado,
+                                                         @RequestParam(required = false) Long disciplinaId,
+                                                         @RequestParam(required = false) Boolean credito,
                                                          @RequestParam(defaultValue = "0") int page,
                                                          @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(alumnoService.listar(actor, q, PageRequest.of(page, size)));
+        return ApiResponse.ok(alumnoService.listar(actor, q, estado, disciplinaId, credito, PageRequest.of(page, size)));
     }
 
     @GetMapping("/{id}")
