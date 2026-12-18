@@ -43,6 +43,8 @@ public record CentroDto(
         java.math.BigDecimal creditoMoraSemanal,
         Integer creditoMembresiaPlazoMeses,
         Integer creditoMembresiaPlazoMaxMeses,
+        /** Dia de la semana (name() de DayOfWeek, ej. "FRIDAY") limite de pago de productos a credito. */
+        String creditoProductoDiaPago,
         boolean creditoPlazosTodosPlanes,
         boolean creditoPlazosTodosArticulos,
         java.util.Set<Long> creditoPlanIds,

@@ -48,6 +48,8 @@ public record CentroRequest(
         @PositiveOrZero @DecimalMax(value = Limites.DINERO_10_2, message = Limites.MSG_DINERO_10_2) @Digits(integer = Limites.DINERO_10_2_ENTEROS, fraction = 2, message = Limites.MSG_DECIMALES) BigDecimal creditoMoraSemanal,
         @Min(value = 1, message = "Debe ser al menos 1 mes") @Max(value = 24, message = "Máximo 24 meses") Integer creditoMembresiaPlazoMeses,
         @Min(value = 1, message = "Debe ser al menos 1 mes") @Max(value = 24, message = "Máximo 24 meses") Integer creditoMembresiaPlazoMaxMeses,
+        /** Dia limite de pago de productos a credito: name() de DayOfWeek (MONDAY..SUNDAY). null = no cambia. */
+        String creditoProductoDiaPago,
         Boolean creditoPlazosTodosPlanes,
         Boolean creditoPlazosTodosArticulos,
         java.util.Set<Long> creditoPlanIds,

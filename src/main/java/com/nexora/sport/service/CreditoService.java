@@ -182,10 +182,12 @@ public class CreditoService {
             throw new IllegalArgumentException("Lo que deja no puede ser mayor al total de la venta");
         }
         BigDecimal aCredito = total.subtract(deja);
-        // Credito a plazo de producto: en viernes solo se otorga si se liquida ese mismo dia.
+        // Credito a plazo de producto: el dia limite solo se otorga si se liquida ese mismo dia.
         if (tipoCredito == TipoCredito.PRODUCTO && centro.isCreditoPlazosActivo()
-                && LocalDate.now().getDayOfWeek() == DayOfWeek.FRIDAY && aCredito.signum() > 0) {
-            throw new IllegalStateException("En viernes el crédito de productos debe liquidarse hoy mismo: pide que deje el total o cóbralo de contado.");
+                && LocalDate.now().getDayOfWeek() == centro.diaPagoProductoCredito() && aCredito.signum() > 0) {
+            String dia = nombreDia(centro.diaPagoProductoCredito());
+            throw new IllegalStateException("El " + dia + " es el día límite de pago: el crédito de productos debe liquidarse hoy mismo. "
+                    + "Pide que deje el total o cóbralo de contado.");
         }
         BigDecimal deudaFinal = saldo.add(aCredito).add(interesDeVenta(centro, aCredito));
         BigDecimal limite = centro.getCreditoLimiteAlumno();
@@ -203,7 +205,9 @@ public class CreditoService {
         cargo.setVentaId(venta.getId());
         cargo.setNota("Venta #" + venta.getId() + (Boolean.TRUE.equals(venta.getCreditoConIdentificacion())
                 ? " · sin QR: validó su identificación oficial quien registró la venta" : ""));
-        if (venta.getCentro().isCreditoPlazosActivo()) cargo.setVenceEl(proximoViernes(LocalDate.now()));
+        if (venta.getCentro().isCreditoPlazosActivo()) {
+            cargo.setVenceEl(proximoDiaPago(LocalDate.now(), venta.getCentro().diaPagoProductoCredito()));
+        }
         movimientoRepository.save(cargo);
         if (venta.getCreditoInteres() != null && venta.getCreditoInteres().signum() > 0) {
             MovimientoCredito interes = nuevo(venta.getCentro(), alumno, TipoMovimientoCredito.INTERES, venta.getCreditoInteres(), actor);
@@ -494,10 +498,16 @@ public class CreditoService {
         return movimientoRepository.findByAlumnoIdOrderByCreatedAtAscIdAsc(alumno.getId());
     }
 
-    /** El viernes de la semana (hoy si ya es viernes), para el credito a plazo de productos. */
-    static LocalDate proximoViernes(LocalDate hoy) {
-        int faltan = (DayOfWeek.FRIDAY.getValue() - hoy.getDayOfWeek().getValue() + 7) % 7;
+    /** El dia limite de pago de esta semana (hoy si ya es ese dia), para el credito a plazo de productos. */
+    static LocalDate proximoDiaPago(LocalDate hoy, DayOfWeek dia) {
+        DayOfWeek objetivo = dia != null ? dia : DayOfWeek.FRIDAY;
+        int faltan = (objetivo.getValue() - hoy.getDayOfWeek().getValue() + 7) % 7;
         return hoy.plusDays(faltan);
+    }
+
+    /** Nombre del dia en español ("viernes") para los mensajes al usuario. */
+    private static String nombreDia(DayOfWeek dia) {
+        return dia.getDisplayName(java.time.format.TextStyle.FULL, new Locale("es", "MX"));
     }
 
     private record Bloqueo(String codigo, String mensaje) {}
@@ -515,11 +525,11 @@ public class CreditoService {
             return new Bloqueo("PLAZOS_TOPE", alumno.getNombre() + " llegó al plazo máximo de su crédito. Pasa a administración: "
                     + "el dueño debe revisar su situación y reactivarle el crédito.");
         }
-        // Credito a plazo: un producto vencido (paso su viernes) con saldo pendiente bloquea solo nuevo credito de productos.
+        // Credito a plazo: un producto vencido (paso su dia limite) con saldo pendiente bloquea solo nuevo credito de productos.
         if (centro.isCreditoPlazosActivo() && tipo == TipoCredito.PRODUCTO && movimientos != null && saldo.signum() > 0
                 && MoraCredito.tieneProductoVencido(movimientos, LocalDate.now())) {
-            return new Bloqueo("PLAZOS_PRODUCTO", alumno.getNombre() + " tiene un crédito de producto vencido (no se pagó el viernes). "
-                    + "Pasa a administración para revisar su situación antes de darle más crédito de productos.");
+            return new Bloqueo("PLAZOS_PRODUCTO", alumno.getNombre() + " tiene un crédito de producto vencido. "
+                    + "Debe pagarlo antes de poder darle crédito en más productos.");
         }
         BigDecimal limite = centro.getCreditoLimiteAlumno();
         if (limite != null && saldo.compareTo(limite) >= 0) {

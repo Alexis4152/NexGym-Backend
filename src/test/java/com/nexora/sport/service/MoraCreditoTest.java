@@ -92,9 +92,13 @@ class MoraCreditoTest {
     }
 
     @Test
-    void proximoViernesCaeEnViernes() {
-        assertEquals(LocalDate.of(2026, 12, 11), CreditoService.proximoViernes(LocalDate.of(2026, 12, 7))); // lunes -> viernes
-        assertEquals(LocalDate.of(2026, 12, 11), CreditoService.proximoViernes(LocalDate.of(2026, 12, 11))); // viernes -> hoy
-        assertEquals(LocalDate.of(2026, 12, 18), CreditoService.proximoViernes(LocalDate.of(2026, 12, 12))); // sabado -> siguiente viernes
+    void proximoDiaPagoCaeEnElDiaElegido() {
+        var viernes = java.time.DayOfWeek.FRIDAY;
+        assertEquals(LocalDate.of(2026, 12, 11), CreditoService.proximoDiaPago(LocalDate.of(2026, 12, 7), viernes)); // lunes -> viernes
+        assertEquals(LocalDate.of(2026, 12, 11), CreditoService.proximoDiaPago(LocalDate.of(2026, 12, 11), viernes)); // viernes -> hoy
+        assertEquals(LocalDate.of(2026, 12, 18), CreditoService.proximoDiaPago(LocalDate.of(2026, 12, 12), viernes)); // sabado -> siguiente viernes
+        // Otro dia configurado (miercoles) y null = viernes por defecto.
+        assertEquals(LocalDate.of(2026, 12, 9), CreditoService.proximoDiaPago(LocalDate.of(2026, 12, 7), java.time.DayOfWeek.WEDNESDAY)); // lunes -> miercoles
+        assertEquals(LocalDate.of(2026, 12, 11), CreditoService.proximoDiaPago(LocalDate.of(2026, 12, 7), null)); // null -> viernes
     }
 }

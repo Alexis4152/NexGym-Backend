@@ -207,6 +207,13 @@ public class CentroService {
         if (request.creditoMoraSemanal() != null) centro.setCreditoMoraSemanal(request.creditoMoraSemanal());
         if (request.creditoMembresiaPlazoMeses() != null) centro.setCreditoMembresiaPlazoMeses(request.creditoMembresiaPlazoMeses());
         if (request.creditoMembresiaPlazoMaxMeses() != null) centro.setCreditoMembresiaPlazoMaxMeses(request.creditoMembresiaPlazoMaxMeses());
+        if (request.creditoProductoDiaPago() != null && !request.creditoProductoDiaPago().isBlank()) {
+            try {
+                centro.setCreditoProductoDiaPago(java.time.DayOfWeek.valueOf(request.creditoProductoDiaPago().trim().toUpperCase(java.util.Locale.ROOT)));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("Día de pago de productos no válido");
+            }
+        }
         if (request.creditoPlazosTodosPlanes() != null) centro.setCreditoPlazosTodosPlanes(request.creditoPlazosTodosPlanes());
         if (request.creditoPlazosTodosArticulos() != null) centro.setCreditoPlazosTodosArticulos(request.creditoPlazosTodosArticulos());
         if (centro.getCreditoMembresiaPlazoMeses() != null && centro.getCreditoMembresiaPlazoMaxMeses() != null
@@ -293,6 +300,7 @@ public class CentroService {
         }
         boolean tocaPlazos = r.creditoPlazosActivo() != null || r.creditoMoraSemanal() != null
                 || r.creditoMembresiaPlazoMeses() != null || r.creditoMembresiaPlazoMaxMeses() != null
+                || r.creditoProductoDiaPago() != null
                 || r.creditoPlazosTodosPlanes() != null || r.creditoPlazosTodosArticulos() != null
                 || r.creditoPlanIds() != null || r.creditoArticuloIds() != null;
         if (tocaPlazos) throw new IllegalStateException("Solo el dueño puede cambiar las reglas de los créditos");
@@ -331,7 +339,8 @@ public class CentroService {
                 c.isCreditosActivo(), c.getCreditoLimiteAlumno(),
                 c.getCreditoInteresVenta(), c.getCreditoInteresDeuda(), c.getCreditoInteresDeudaDias(),
                 c.isCreditoPlazosActivo(), c.getCreditoMoraSemanal(), c.getCreditoMembresiaPlazoMeses(),
-                c.getCreditoMembresiaPlazoMaxMeses(), c.isCreditoPlazosTodosPlanes(), c.isCreditoPlazosTodosArticulos(),
+                c.getCreditoMembresiaPlazoMaxMeses(), c.diaPagoProductoCredito().name(),
+                c.isCreditoPlazosTodosPlanes(), c.isCreditoPlazosTodosArticulos(),
                 c.getCreditoPlanes().stream().map(MembresiaPlan::getId).collect(java.util.stream.Collectors.toSet()),
                 c.getCreditoArticulos().stream().map(ArticuloInventario::getId).collect(java.util.stream.Collectors.toSet()),
                 c.isApartadosPagoTarjeta(), c.getLimiteSucursales(), sucursalService.contarActivas(c.getId()),

@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.HashSet;
@@ -207,6 +208,13 @@ public class Centro {
     @Column(name = "credito_membresia_plazo_max_meses", columnDefinition = "integer default 2")
     private Integer creditoMembresiaPlazoMaxMeses = 2;
 
+    /** Dia de la semana que es el ultimo para pagar los productos a credito a plazo (default viernes).
+     *  Ese dia solo se otorga credito de producto si se liquida ese mismo dia; pasado sin pagar, se
+     *  bloquea dar mas credito de productos hasta liquidar (no cobra mora en dinero). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "credito_producto_dia_pago", length = 10, columnDefinition = "varchar(10) default 'FRIDAY'")
+    private DayOfWeek creditoProductoDiaPago = DayOfWeek.FRIDAY;
+
     /** Atajo "todos": si true, todos los planes/articulos vendibles son elegibles a credito a plazo
      *  y la lista explicita se ignora. Si false y la lista esta vacia = ninguno. */
     @Column(name = "credito_plazos_todos_planes", nullable = false, columnDefinition = "boolean default false")
@@ -237,6 +245,11 @@ public class Centro {
         if (!creditoPlazosActivo || plan == null) return false;
         if (creditoPlazosTodosPlanes) return true;
         return creditoPlanes.stream().anyMatch(p -> p.getId().equals(plan.getId()));
+    }
+
+    /** Dia limite de pago de los productos a credito, con viernes por defecto si no esta configurado. */
+    public DayOfWeek diaPagoProductoCredito() {
+        return creditoProductoDiaPago != null ? creditoProductoDiaPago : DayOfWeek.FRIDAY;
     }
 
     /** Si este centro aplica el regimen de credito a plazo a ese articulo. */
