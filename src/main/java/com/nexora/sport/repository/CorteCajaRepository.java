@@ -78,4 +78,15 @@ public interface CorteCajaRepository extends JpaRepository<CorteCaja, Long> {
            "and c.cerradoEn > :desde and c.cerradoEn <= :hasta order by c.cerradoEn")
     List<CorteCaja> cerradosEntre(@Param("cajaId") Long cajaId, @Param("desde") LocalDateTime desde,
                                   @Param("hasta") LocalDateTime hasta);
+
+    /** Cortes que van en un reporte de fin de dia, en el orden en que se cerraron. */
+    List<CorteCaja> findByReporteFinDiaIdOrderByCerradoEnAsc(Long reporteFinDiaId);
+
+    /** Cortes cerrados de una caja en un rango que todavia no estan ligados a un reporte (cortes
+     * de antes de que se guardaran los reportes; ver ReporteFinDiaService#cortesAnteriores). */
+    @Query("select c from CorteCaja c where c.cajaRegistradora.id = :cajaId and c.reporteFinDia is null " +
+           "and c.estado = com.nexora.sport.model.EstadoCorteCaja.CERRADO " +
+           "and c.cerradoEn >= :desde and c.cerradoEn < :hasta order by c.cerradoEn")
+    List<CorteCaja> cerradosSinReporteEntre(@Param("cajaId") Long cajaId, @Param("desde") LocalDateTime desde,
+                                            @Param("hasta") LocalDateTime hasta);
 }

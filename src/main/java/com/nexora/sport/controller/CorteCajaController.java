@@ -4,8 +4,13 @@ import com.nexora.sport.dto.*;
 import com.nexora.sport.model.Usuario;
 import com.nexora.sport.service.CorteCajaService;
 import com.nexora.sport.service.MovimientoEfectivoService;
+import com.nexora.sport.service.ReporteFinDiaService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -81,6 +86,26 @@ public class CorteCajaController {
     public ApiResponse<CorteCajaDto> finDeDia(@PathVariable Long id, @AuthenticationPrincipal Usuario actor,
                                                @Valid @RequestBody CerrarCorteRequest request) {
         return ApiResponse.ok("Corte de fin de dia realizado", corteCajaService.finDeDia(id, actor, request));
+    }
+
+    /** Excel del reporte de fin de dia en el que va el corte (solo dueño o SUPER_ADMIN, se valida en el servicio). */
+    @GetMapping("/{id}/reporte-fin-dia.xlsx")
+    public ResponseEntity<byte[]> descargarReporteFinDia(@AuthenticationPrincipal Usuario actor, @PathVariable Long id) {
+        ReporteFinDiaService.Archivo archivo = corteCajaService.excelFinDia(actor, id);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(archivo.nombre()).build().toString())
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(archivo.contenido());
+    }
+
+    /** Reenvia el reporte de fin de dia del corte a todos sus destinatarios (administradores). */
+    @PostMapping("/{id}/reporte-fin-dia/reenviar")
+    public ApiResponse<CorteCajaDto> reenviarReporteFinDia(@AuthenticationPrincipal Usuario actor, @PathVariable Long id) {
+        CorteCajaDto corte = corteCajaService.reenviarFinDia(actor, id);
+        String mensaje = "ENVIADO".equals(corte.finDiaEstado())
+                ? "Reporte de fin de día reenviado"
+                : "No se pudo enviar el reporte: " + corte.finDiaError();
+        return ApiResponse.ok(mensaje, corte);
     }
 
     /** Resolver la diferencia del arqueo (administradores): { resolucion, nota, responsableId? }. */

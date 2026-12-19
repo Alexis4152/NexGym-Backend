@@ -69,5 +69,15 @@ public record CorteCajaDto(
         BigDecimal ventasCredito,
         BigDecimal abonosCreditoEfectivo,
         BigDecimal abonosCreditoTarjeta,
-        BigDecimal abonosCreditoTransferencia
+        BigDecimal abonosCreditoTransferencia,
+        // ---- reporte de fin de dia (ver ReporteFinDiaService)
+        /** true si ya entro en un fin de dia: se puede descargar o reenviar su reporte. */
+        boolean finDiaDisponible,
+        /** PENDIENTE | ENVIADO | FALLIDO; null si no esta ligado a un reporte guardado. */
+        String finDiaEstado,
+        /** MANUAL | PROGRAMADO | REENVIO */
+        String finDiaDisparo,
+        LocalDateTime finDiaEnviadoEn,
+        LocalDateTime finDiaReenviadoEn,
+        String finDiaError
 ) {}

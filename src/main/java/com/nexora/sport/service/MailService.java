@@ -157,6 +157,31 @@ public class MailService {
         }
     }
 
+    /**
+     * Version sincrona de {@link #enviarConAdjuntoHtml}: propaga el error para que quien llama sepa
+     * si salio (el reporte de fin de dia lo usa para reintentar, ver ReporteFinDiaService).
+     */
+    public void enviarConAdjuntoSync(Remitente remitente, String to, String subject, String texto, String html,
+                                     String nombreArchivo, byte[] adjunto) {
+        if (to == null || to.isBlank()) {
+            throw new IllegalArgumentException("Destinatario vacio");
+        }
+        MailConfig cfg = mailConfigService.getEntity();
+        if (!cfg.isEnabled()) {
+            throw new IllegalStateException("El envío de correo está deshabilitado (Correo del sistema)");
+        }
+        if (!listo(cfg)) {
+            throw new IllegalStateException("No hay una cuenta de correo configurada (Correo del sistema)");
+        }
+        try {
+            enviar(cfg, remitente, to, subject, texto, html, nombreArchivo, adjunto);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
     @Async
     public void enviarConAdjunto(Remitente remitente, String to, String subject, String body,
                                  String nombreArchivo, byte[] adjunto) {

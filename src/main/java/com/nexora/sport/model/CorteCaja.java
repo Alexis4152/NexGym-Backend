@@ -94,6 +94,11 @@ public class CorteCaja {
     @JoinColumn(name = "caja_registradora_id")
     private CajaRegistradora cajaRegistradora;
 
+    /** Reporte de fin de dia en el que se mando este corte (null: todavia no, o anterior a que se guardaran). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reporte_fin_dia_id")
+    private ReporteFinDia reporteFinDia;
+
     /** Corte anterior de la misma caja (de quien se recibio). */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "corte_anterior_id")
@@ -240,5 +245,17 @@ public class CorteCaja {
                 && diferenciaEntrega != null && montoInicialEsperado != null && montoInicial != null
                 && montoInicial.compareTo(montoInicialEsperado) != 0;
         return errorAlRecibir ? diferenciaEfectivo.add(diferenciaEntrega) : diferenciaEfectivo;
+    }
+
+    /**
+     * true si este corte ya entro en un corte de fin de dia, asi que tiene reporte que descargar
+     * o reenviar: ligado a uno, o (cortes de antes de que se guardaran los reportes) cerrado
+     * antes del ultimo fin de dia de su caja.
+     */
+    public boolean isReporteFinDiaDisponible() {
+        if (reporteFinDia != null) return true;
+        if (estado != EstadoCorteCaja.CERRADO || cerradoEn == null || cajaRegistradora == null) return false;
+        LocalDateTime ultimoFinDia = cajaRegistradora.getUltimoFinDiaEn();
+        return ultimoFinDia != null && !cerradoEn.isAfter(ultimoFinDia);
     }
 }

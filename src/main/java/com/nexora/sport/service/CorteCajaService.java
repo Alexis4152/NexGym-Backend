@@ -58,6 +58,7 @@ public class CorteCajaService {
     private final CierreDiaCajaService cierreDiaService;
     private final VentaRepository ventaRepository;
     private final PagoMembresiaRepository pagoMembresiaRepository;
+    private final ReporteFinDiaService reporteFinDiaService;
 
     public CorteCajaService(CorteCajaRepository corteRepository, CajaRegistradoraRepository cajaRepository,
                             MovimientoEfectivoRepository movimientoRepository, CentroRepository centroRepository,
@@ -65,7 +66,8 @@ public class CorteCajaService {
                             MovimientoEfectivoService movimientoService, TenantScope tenantScope,
                             BloqueoFilas bloqueoFilas, FaltanteRepository faltanteRepository,
                             CierreDiaCajaService cierreDiaService, VentaRepository ventaRepository,
-                            PagoMembresiaRepository pagoMembresiaRepository) {
+                            PagoMembresiaRepository pagoMembresiaRepository, ReporteFinDiaService reporteFinDiaService) {
+        this.reporteFinDiaService = reporteFinDiaService;
         this.ventaRepository = ventaRepository;
         this.pagoMembresiaRepository = pagoMembresiaRepository;
         this.bloqueoFilas = bloqueoFilas;
@@ -498,6 +500,35 @@ public class CorteCajaService {
         return cerrado;
     }
 
+    /**
+     * Excel del reporte de fin de dia en el que va este corte. Solo el dueño del centro
+     * (SUPERVISOR) o el SUPER_ADMIN: trae lo que ingreso en el dia, y eso no lo ve un encargado.
+     */
+    @Transactional(readOnly = true)
+    public ReporteFinDiaService.Archivo excelFinDia(Usuario actor, Long id) {
+        if (!tenantScope.isSupervisorOSuperior(actor)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Solo el dueño del centro o el super admin pueden descargar el reporte de fin de día");
+        }
+        return reporteFinDiaService.excel(buscarEnAlcance(actor, id));
+    }
+
+    /**
+     * Reenvia el reporte de fin de dia de este corte a todos sus destinatarios (administradores:
+     * encargado, dueño o SUPER_ADMIN). No lanza error si el correo falla: el corte vuelve con
+     * el estado y el error del reporte para que la pantalla lo muestre.
+     */
+    @Transactional
+    public CorteCajaDto reenviarFinDia(Usuario actor, Long id) {
+        if (!tenantScope.isAdminOSuperior(actor)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Solo un administrador puede reenviar el reporte de fin de día");
+        }
+        CorteCaja corte = buscarEnAlcance(actor, id);
+        reporteFinDiaService.reenviar(corte);
+        return toDto(corte);
+    }
+
     // ------------------------------------------------------------- diferencias (fase 2)
     @Transactional(readOnly = true)
     public long contarArqueosSinResolver(Usuario actor) {
@@ -797,7 +828,13 @@ public class CorteCajaService {
                 c.getDiferenciaEfectivaArqueo(),
                 caja != null && caja.getSucursal() != null ? caja.getSucursal().getId()
                         : c.getUsuario().getSucursal() != null ? c.getUsuario().getSucursal().getId() : null,
-                c.getVentasCredito(), c.getAbonosCreditoEfectivo(), c.getAbonosCreditoTarjeta(), c.getAbonosCreditoTransferencia()
+                c.getVentasCredito(), c.getAbonosCreditoEfectivo(), c.getAbonosCreditoTarjeta(), c.getAbonosCreditoTransferencia(),
+                c.isReporteFinDiaDisponible(),
+                c.getReporteFinDia() != null ? c.getReporteFinDia().getEstado().name() : null,
+                c.getReporteFinDia() != null ? c.getReporteFinDia().getDisparo().name() : null,
+                c.getReporteFinDia() != null ? c.getReporteFinDia().getEnviadoEn() : null,
+                c.getReporteFinDia() != null ? c.getReporteFinDia().getReenviadoEn() : null,
+                c.getReporteFinDia() != null ? c.getReporteFinDia().getUltimoError() : null
         );
     }
 }
