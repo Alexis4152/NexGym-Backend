@@ -106,8 +106,33 @@ public class VentanaMantenimientoService {
     }
 
     /**
+     * Termina YA una ventana en curso (el trabajo acabo antes de lo previsto): su fin pasa a ser
+     * este momento, asi que el Login deja de mostrar el mantenimiento y todos pueden volver a
+     * entrar de inmediato. Queda en la base como una ventana terminada, con quien la termino.
+     */
+    @Transactional
+    public VentanaMantenimientoDtos.Vista terminarAhora(Long id, Usuario actor) {
+        exigirSuperAdmin(actor);
+        VentanaMantenimiento v = repository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Ventana no encontrada: " + id));
+        LocalDateTime ahora = LocalDateTime.now();
+        if (v.getInicio().isAfter(ahora)) {
+            throw new IllegalArgumentException("Esta ventana todavía no empieza: cancélala en lugar de terminarla");
+        }
+        if (!v.getFin().isAfter(ahora)) {
+            throw new IllegalArgumentException("Esta ventana ya terminó");
+        }
+        v.setFin(ahora);
+        v.setActualizadaPor(actor);
+        v.setUpdatedAt(ahora);
+        VentanaMantenimiento guardada = repository.save(v);
+        invalidarCache();
+        return toVista(guardada);
+    }
+
+    /**
      * Cancela una ventana que TODAVIA NO EMPIEZA (corregir una programada por error). Una vez
-     * en curso ya no se cancela, solo se prolonga.
+     * en curso ya no se cancela: se prolonga o se termina ya ({@link #terminarAhora}).
      */
     @Transactional
     public void cancelar(Long id, Usuario actor) {

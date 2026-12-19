@@ -43,6 +43,12 @@ public class AdminVentanaMantenimientoController {
         return ApiResponse.ok("Ventana de mantenimiento prolongada", service.extender(id, request, actor));
     }
 
+    /** Termina ya una ventana en curso (el fin pasa a ser este momento). */
+    @PutMapping("/{id}/terminar")
+    public ApiResponse<VentanaMantenimientoDtos.Vista> terminar(@PathVariable Long id, @AuthenticationPrincipal Usuario actor) {
+        return ApiResponse.ok("Mantenimiento terminado", service.terminarAhora(id, actor));
+    }
+
     @DeleteMapping("/{id}")
     public ApiResponse<Void> cancelar(@PathVariable Long id, @AuthenticationPrincipal Usuario actor) {
         service.cancelar(id, actor);
