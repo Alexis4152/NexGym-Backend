@@ -1,6 +1,6 @@
 package com.nexora.sport.model;
 
-import com.nexora.sport.security.EncryptedStringConverter;
+import com.nexora.sport.security.CredencialRecapturableConverter;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -36,8 +36,8 @@ public class MailConfig {
     @Column(name = "smtp_username", length = 150)
     private String smtpUsername;
 
-    /** Cifrada en la BD (AES-GCM, ver EncryptedStringConverter). Nunca se devuelve por la API. */
-    @Convert(converter = EncryptedStringConverter.class)
+    /** Cifrada en la BD (AES-GCM, ver CredencialRecapturableConverter: si no se puede descifrar se lee vacia y se vuelve a capturar). Nunca se devuelve por la API. */
+    @Convert(converter = CredencialRecapturableConverter.class)
     @Column(name = "smtp_password", length = 255)
     private String smtpPassword;
 
