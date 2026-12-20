@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 /**
  * Reporte de fin de dia de una caja (homologado con DemoPV#CashDayReport): el correo con el Excel
  * de los cortes del dia. Se guarda ANTES de enviarlo para que un fallo del correo no lo pierda:
- * si no sale, se reintenta cada 5 minutos hasta las 5:00 a. m. siguientes y siempre se puede
+ * si no sale, se reintenta cada 5 minutos hasta las 8:00 a. m. siguientes (minimo 3 horas) y siempre se puede
  * descargar o reenviar desde el historial de cortes. Sus cortes apuntan a el
  * ({@link CorteCaja#getReporteFinDia()}). Ver ReporteFinDiaService.
  */
@@ -48,7 +48,7 @@ public class ReporteFinDia {
     @Column(name = "ultimo_intento_en")
     private LocalDateTime ultimoIntentoEn;
 
-    /** Hasta cuando se reintenta solo (las 5:00 a. m. siguientes a crearlo). */
+    /** Hasta cuando se reintenta solo (las 8:00 a. m. siguientes a crearlo, minimo 3 horas). */
     @Column(name = "reintentar_hasta")
     private LocalDateTime reintentarHasta;
 

@@ -97,6 +97,7 @@ public class CentroService {
         aplicar(centro, request);
         // crear() esta restringido a SUPER_ADMIN en el controller, asi que aqui se aplica directo.
         centro.setHoraCierreAutomaticoCorte(request.horaCierreAutomaticoCorte());
+        centro.setUltimoCierreAutomaticoEn(java.time.LocalDateTime.now());
         centro.setLimiteSucursales(request.limiteSucursales());
         centro = centroRepository.save(centro);
         rolService.seedRolesPorDefecto(centro);
@@ -242,6 +243,9 @@ public class CentroService {
             throw new IllegalStateException("Solo el super administrador puede configurar el cierre automatico del corte");
         }
         centro.setHoraCierreAutomaticoCorte(request.horaCierreAutomaticoCorte());
+        // El siguiente cierre es la proxima vez que llegue la hora nueva, nunca en este momento:
+        // poner una hora que ya paso no cierra de golpe los cortes de quien esta cobrando.
+        centro.setUltimoCierreAutomaticoEn(java.time.LocalDateTime.now());
     }
 
     /** El limite de sucursales (plan contratado) solo lo asigna el SUPER_ADMIN; null = sin limite.

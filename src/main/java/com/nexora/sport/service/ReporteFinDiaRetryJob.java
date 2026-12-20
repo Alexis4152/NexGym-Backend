@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 
 /**
  * Reintenta cada 5 minutos los reportes de fin de dia que no se pudieron enviar, hasta las
- * 5:00 a. m. siguientes a su creacion; pasada esa hora quedan FALLIDO para reenviarlos a mano
+ * 8:00 a. m. siguientes a su creacion (minimo 3 horas); pasada esa hora quedan FALLIDO para reenviarlos a mano
  * desde el historial de cortes. Ver ReporteFinDiaService.
  */
 @Component

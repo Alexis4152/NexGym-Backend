@@ -11,7 +11,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -47,7 +46,7 @@ public class CierreDiaCajaService {
     /** true si la caja hizo su fin de dia y todavia no se reabre (ni por el programado ni por cambio de dia). */
     public static boolean estaCerradaPorDia(CajaRegistradora c) {
         return c.isFinDia() && c.getUltimoFinDiaEn() != null
-                && !c.getUltimoFinDiaEn().toLocalDate().isBefore(LocalDate.now());
+                && LocalDateTime.now().isBefore(HorarioCierreCaja.reabreEn(c.getUltimoFinDiaEn()));
     }
 
     /**
@@ -94,7 +93,9 @@ public class CierreDiaCajaService {
     }
 
     private List<CorteCaja> sinReportar(CajaRegistradora caja) {
-        LocalDateTime desde = caja.getUltimoFinDiaEn() != null ? caja.getUltimoFinDiaEn() : LocalDate.now().atStartOfDay();
+        // La primera vez, desde el inicio del dia de negocio: un fin de dia de madrugada incluye la noche anterior.
+        LocalDateTime desde = caja.getUltimoFinDiaEn() != null ? caja.getUltimoFinDiaEn()
+                : HorarioCierreCaja.inicioDiaNegocio(LocalDateTime.now());
         return corteRepository.cerradosDesde(caja.getId(), desde);
     }
 

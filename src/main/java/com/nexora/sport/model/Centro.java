@@ -131,6 +131,13 @@ public class Centro {
     @Column(name = "hora_cierre_automatico_corte")
     private LocalTime horaCierreAutomaticoCorte;
 
+    /** Cuando corrio por ultima vez el cierre automatico del centro: asi no se repite si el
+     * servidor se reinicia, y si se perdio la hora se pone al dia dentro de la ventana (ver
+     * HorarioCierreCaja). Tambien se marca al cambiar la hora, para que el siguiente cierre sea
+     * la proxima vez que llegue la hora nueva y no en ese momento. */
+    @Column(name = "ultimo_cierre_automatico_en")
+    private java.time.LocalDateTime ultimoCierreAutomaticoEn;
+
     /** Conteo ciego (homologado con DemoPV#Tienda.blindCashCount): mientras el corte esta
      * abierto, el cajero no ve su efectivo esperado; lo ve hasta despues de cerrar con su
      * conteo. Dueno/Administrador siempre lo ven. Apagado por default. */

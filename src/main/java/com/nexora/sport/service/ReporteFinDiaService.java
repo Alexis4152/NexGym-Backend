@@ -23,8 +23,8 @@ import java.util.stream.Collectors;
  * DemoPV#CashDayReportService):
  *  1. {@link #crear}: el fin de dia (boton o cierre automatico) guarda el reporte y liga sus
  *     cortes; al confirmar la transaccion se intenta el envio (ReporteFinDiaDispatcher).
- *  2. Si falla, ReporteFinDiaRetryJob reintenta cada 5 min hasta las 5:00 a. m. siguientes
- *     ({@link #reintentarHastaPara}); despues queda FALLIDO.
+ *  2. Si falla, ReporteFinDiaRetryJob reintenta cada 5 min hasta las 8:00 a. m. siguientes, y al
+ *     menos 3 horas ({@link #reintentarHastaPara}); despues queda FALLIDO.
  *  3. Desde el historial de cortes, el dueño o el SUPER_ADMIN descargan el Excel ({@link #excel})
  *     y un administrador lo reenvia a todos los destinatarios ({@link #reenviar}).
  * Al reintentar solo se manda a quienes todavia no les llego (enviadoA).
@@ -35,7 +35,10 @@ public class ReporteFinDiaService {
     private static final Logger log = LoggerFactory.getLogger(ReporteFinDiaService.class);
 
     /** Hora limite de los reintentos automaticos. */
-    static final LocalTime LIMITE_REINTENTOS = LocalTime.of(5, 0);
+    static final LocalTime LIMITE_REINTENTOS = LocalTime.of(8, 0);
+
+    /** Tiempo minimo de reintentos, aunque la hora limite llegue antes. */
+    static final java.time.Duration REINTENTOS_MINIMO = java.time.Duration.ofHours(3);
 
     private final ReporteFinDiaRepository reporteRepository;
     private final CorteCajaRepository corteRepository;
@@ -137,7 +140,7 @@ public class ReporteFinDiaService {
         LocalDate dia;
         if (r != null) {
             cortes = corteRepository.findByReporteFinDiaIdOrderByCerradoEnAsc(r.getId());
-            dia = r.getCreatedAt().toLocalDate();
+            dia = HorarioCierreCaja.diaNegocio(r.getCreatedAt());
         } else {
             cortes = cortesAnteriores(corte);
             dia = corte.getCerradoEn().toLocalDate();
@@ -177,7 +180,7 @@ public class ReporteFinDiaService {
                         + "</b> en <b>" + CorreoPlantilla.esc(centro.getNombre()) + "</b>.")
                     + CorreoPlantilla.parrafo("Incluye <b>" + cortes.size() + "</b> corte(s) del día (traspasos y corte final).")
                     + CorreoPlantilla.parrafo("Adjuntamos el reporte detallado en Excel."));
-            String archivo = nombreArchivo(caja, r.getCreatedAt().toLocalDate());
+            String archivo = nombreArchivo(caja, HorarioCierreCaja.diaNegocio(r.getCreatedAt()));
             MailService.Remitente remitente = MailService.Remitente.de(centro);
             for (String email : para) {
                 if (yaEnviados.contains(email)) continue;
@@ -233,10 +236,13 @@ public class ReporteFinDiaService {
 
     // ------------------------------------------------------------------ utilidades
 
-    /** Las 5:00 a. m. siguientes a {@code desde}. */
+    /** Hasta cuando se reintenta un reporte creado en {@code desde}: las 8:00 a. m. siguientes,
+     * pero nunca menos de 3 horas (un fin de dia hecho a las 7:00 a. m. no queda con una hora). */
     static LocalDateTime reintentarHastaPara(LocalDateTime desde) {
         LocalDateTime limite = desde.toLocalDate().atTime(LIMITE_REINTENTOS);
-        return limite.isAfter(desde) ? limite : limite.plusDays(1);
+        if (!limite.isAfter(desde)) limite = limite.plusDays(1);
+        LocalDateTime minimo = desde.plus(REINTENTOS_MINIMO);
+        return limite.isBefore(minimo) ? minimo : limite;
     }
 
     private static String nombreArchivo(CajaRegistradora caja, LocalDate dia) {

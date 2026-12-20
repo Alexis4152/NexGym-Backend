@@ -16,11 +16,8 @@ import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Ciclo de vida de los cortes de caja (homologado con DemoPV#CashCutService): recepcion de la
@@ -39,11 +36,6 @@ public class CorteCajaService {
 
     private static final Logger log = LoggerFactory.getLogger(CorteCajaService.class);
     private static final NumberFormat MONEDA = NumberFormat.getCurrencyInstance(new Locale("es", "MX"));
-
-    /** Por centro, el ultimo dia en que ya corrio el cierre automatico (evita re-disparar en cada
-     * poll del minuto siguiente). En memoria: si el backend se reinicia justo despues de la hora,
-     * en el peor caso corre otra vez ese dia -- inofensivo, solo toma cortes que siguen ABIERTO. */
-    private final Map<Long, LocalDate> ultimaEjecucionAutoCierre = new ConcurrentHashMap<>();
 
     private final CorteCajaRepository corteRepository;
     private final CajaRegistradoraRepository cajaRepository;
@@ -449,22 +441,33 @@ public class CorteCajaService {
         cerrarInterno(c, calculadora.resumir(c), null, MetodoConteo.NO_CONTADO, null, null, NOTA_CIERRE_AUTOMATICO, null);
     }
 
-    /** Antes de esta hora, el cierre automatico se considera "de madrugada": reporta el dia de
-     * negocio ANTERIOR (colchon de gracia -- el negocio pudo seguir trabajando pasada la
-     * medianoche). A partir de esta hora, el cierre pertenece al mismo dia. Fase 1: umbral fijo
-     * (mas adelante podria salir de una hora de inicio de dia configurable por centro). */
-    private static final LocalTime CORTE_MADRUGADA_HASTA = LocalTime.of(4, 0);
-
-    /** Lo llama CorteCajaAutoCloseJob cada minuto: por cada centro con hora de cierre automatico
-     * configurada, si ya paso esa hora y todavia no corrio hoy, cierra todos sus cortes abiertos. */
+    /** Lo llama CorteCajaAutoCloseJob cada minuto: por cada centro con hora de cierre automatico,
+     * si le toca (HorarioCierreCaja#leToca: llego su hora, no ha corrido desde entonces y no se
+     * paso la ventana para ponerse al dia), cierra sus cortes abiertos y manda el fin de dia de
+     * las cajas que no lo hicieron. La ultima corrida se guarda en el centro: un reinicio del
+     * servidor no la repite. */
     @Transactional
     public void ejecutarCierreAutomatico() {
-        LocalDate hoy = LocalDate.now();
-        LocalTime ahora = LocalTime.now();
-        for (Centro centro : centroRepository.findByActivoTrueAndHoraCierreAutomaticoCorteIsNotNull()) {
-            if (hoy.equals(ultimaEjecucionAutoCierre.get(centro.getId()))) continue;
-            if (ahora.isBefore(centro.getHoraCierreAutomaticoCorte())) continue;
-            ultimaEjecucionAutoCierre.put(centro.getId(), hoy);
+        LocalDateTime ahora = LocalDateTime.now();
+        for (Centro candidato : centroRepository.findByActivoTrueAndHoraCierreAutomaticoCorteIsNotNull()) {
+            boolean sinMarca = candidato.getUltimoCierreAutomaticoEn() == null;
+            if (!sinMarca && !HorarioCierreCaja.leToca(candidato.getHoraCierreAutomaticoCorte(), candidato.getUltimoCierreAutomaticoEn(), ahora)) continue;
+            // Con el centro bloqueado se vuelve a revisar y se marca: dos servidores (o dos pasadas)
+            // nunca lo corren doble. Se marca antes de cerrar: si algo falla a medias, no se repite.
+            Centro centro = bloqueoFilas.bloquear(Centro.class, candidato.getId(), "Centro no encontrado");
+            if (centro.getUltimoCierreAutomaticoEn() == null) {
+                // Centro que ya tenia hora antes de que la ultima corrida se guardara: en esta pasada
+                // solo se marca (sin cerrar nada), asi un deploy justo despues de su hora no repite
+                // el cierre que ya hizo la version anterior. Desde aqui corre a su hora normal.
+                centro.setUltimoCierreAutomaticoEn(ahora);
+                centroRepository.save(centro);
+                continue;
+            }
+            if (!HorarioCierreCaja.leToca(centro.getHoraCierreAutomaticoCorte(), centro.getUltimoCierreAutomaticoEn(), ahora)) continue;
+            centro.setUltimoCierreAutomaticoEn(ahora);
+            centroRepository.save(centro);
+            LocalDateTime toca = HorarioCierreCaja.ultimaOcurrencia(centro.getHoraCierreAutomaticoCorte(), ahora);
+            log.info("Cierre automatico del centro {} (hora {})", centro.getNombre(), centro.getHoraCierreAutomaticoCorte());
             for (CorteCaja corte : corteRepository.findByCentroIdAndEstado(centro.getId(), EstadoCorteCaja.ABIERTO)) {
                 try {
                     autoCerrar(corte);
@@ -472,15 +475,13 @@ public class CorteCajaService {
                     log.error("Fallo el cierre automatico del corte {} (centro {}): {}", corte.getId(), centro.getId(), e.getMessage(), e);
                 }
             }
-            // El cierre de madrugada (hora < CORTE_MADRUGADA_HASTA) reporta el dia ANTERIOR: todo lo
-            // trabajado el dia que acaba de terminar, no lo del dia nuevo. El techo (ahora) deja fuera
-            // cualquier corte ya del dia nuevo.
-            LocalDate diaDeNegocio = centro.getHoraCierreAutomaticoCorte().isBefore(CORTE_MADRUGADA_HASTA)
-                    ? hoy.minusDays(1) : hoy;
+            // Reporta el dia de negocio de la hora que toco: un cierre de madrugada (antes de las
+            // 4:00 a. m.), o uno de las 23:00 que se pone al dia pasada la medianoche, reporta el dia
+            // ANTERIOR. El techo (ahora) deja fuera cualquier corte ya del dia nuevo.
             LocalDateTime hasta = LocalDateTime.now();
             // Reporta las cajas que no hicieron su corte de fin de dia y las reabre para manana.
             try {
-                cierreDiaService.finDiaProgramado(centro, diaDeNegocio.atStartOfDay(), hasta);
+                cierreDiaService.finDiaProgramado(centro, HorarioCierreCaja.inicioDiaNegocio(toca), hasta);
             } catch (RuntimeException e) {
                 log.error("Fallo el fin de dia programado del centro {}: {}", centro.getId(), e.getMessage(), e);
             }
